@@ -22,6 +22,36 @@ AI Kasthiram 2026 (DevFest Sri Lanka), Track 1: Government Digitalisation.
 | Testing / filming data | `docs/05_TEST_PLAN.md`, `data/README.md` |
 | Running the Day-1 spike | `spikes/day1_feasibility/PLAN.md` |
 
+## Spike harness
+
+The Day-1 spike (`spikes/day1_feasibility/PLAN.md`) runs on `src/saakshi/`.
+It extracts frames with ffmpeg, sends them to Gemini with frame-ID labels, and
+rejects any observation that cites a frame the code did not send.
+
+Requirements: Python 3.11+, `ffmpeg`/`ffprobe` on PATH, `GEMINI_API_KEY` in the
+environment (never committed).
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate          # Windows;  source .venv/bin/activate elsewhere
+pip install -e ".[dev]"
+pytest                          # offline, no API key needed
+```
+
+Commands (all write to `runs/<inspection_id>/`, all trace to `traces/<inspection_id>.jsonl`):
+
+```bash
+python -m saakshi.cli frames --clip C.mp4 --inspection INS-001 --component walls [--fps 2]
+python -m saakshi.cli extract --clip C.mp4 --inspection INS-001 --component walls [--model M]
+python -m saakshi.cli recheck --inspection INS-001 --component walls
+python -m saakshi.cli voice --audio note.m4a --lang si --inspection INS-001
+python -m saakshi.cli video-timestamps --clip C.mp4 --inspection INS-001   # E4 only
+```
+
+- Frame IDs: `{inspection}-{component}-{idx:04d}`, `t_ms = round(idx*1000/fps)`.
+- Model names live only in `config/models.yaml`; indicator codes only in `config/rules/`.
+- `runs/`, `traces/` and all media are gitignored: never commit them.
+
 ## Repo layout
 
 ```

@@ -1,0 +1,161 @@
+"""LLM client protocol, the Gemini implementation and an offline fake."""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol, Sequence, TypeVar
+
+from pydantic import BaseModel
+
+from . import SaakshiError, load_yaml
+
+DEFAULT_CONFIG_PATH = "config/models.yaml"
+MODEL_KEYS = ("extraction", "comparison", "voice")
+
+
+class LLMError(SaakshiError):
+    """A model call failed or returned something the schema rejects."""
+
+
+class MissingApiKeyError(LLMError):
+    """GEMINI_API_KEY is not set."""
+
+
+@dataclass(frozen=True)
+class TextPart:
+    text: str
+
+
+@dataclass(frozen=True)
+class FilePart:
+    data: bytes
+    mime_type: str
+
+
+Part = TextPart | FilePart
+
+TModel = TypeVar("TModel", bound=BaseModel)
+
+
+class LLMClient(Protocol):
+    def generate_structured(
+        self, parts: Sequence[Part], schema: type[TModel], model: str
+    ) -> tuple[str, TModel]:
+        """Send parts, return (raw response text, parsed schema instance)."""
+
+
+def load_models(path: str | Path | None = None) -> dict[str, str]:
+    """Model names come only from config/models.yaml."""
+    data = load_yaml(path or DEFAULT_CONFIG_PATH)
+    models: dict[str, str] = {}
+    for key in MODEL_KEYS:
+        value = data.get(key)
+        if not value or not isinstance(value, str):
+            raise SaakshiError(f"{path or DEFAULT_CONFIG_PATH} is missing a model name for {key!r}")
+        models[key] = value
+    return models
+
+
+MIME_OVERRIDES = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".wav": "audio/wav",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".3gp": "audio/3gpp",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+}
+
+
+def mime_for(path: str | Path) -> str:
+    suffix = Path(path).suffix.lower()
+    if suffix in MIME_OVERRIDES:
+        return MIME_OVERRIDES[suffix]
+    raise LLMError(f"unsupported media type: {path}")
+
+
+class GeminiClient:
+    """Official google-genai SDK, structured output constrained to a Pydantic schema."""
+
+    def __init__(self, api_key: str | None = None) -> None:
+        key = api_key or os.environ.get("GEMINI_API_KEY")
+        if not key or not key.strip():
+            raise MissingApiKeyError(
+                "GEMINI_API_KEY is not set. Put it in .env or the environment "
+                "(see README, 'Spike harness'); never commit it."
+            )
+        try:
+            from google import genai
+        except ImportError as exc:  # pragma: no cover - dependency is declared
+            raise LLMError("google-genai is not installed: pip install -e .") from exc
+        self._types = __import__("google.genai.types", fromlist=["types"])
+        self._client = genai.Client(api_key=key)
+
+    def generate_structured(
+        self, parts: Sequence[Part], schema: type[TModel], model: str
+    ) -> tuple[str, TModel]:
+        types = self._types
+        contents: list[Any] = []
+        for part in parts:
+            if isinstance(part, TextPart):
+                contents.append(part.text)
+            else:
+                contents.append(types.Part.from_bytes(data=part.data, mime_type=part.mime_type))
+        try:
+            response = self._client.models.generate_content(
+                model=model,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=schema,
+                ),
+            )
+        except Exception as exc:
+            raise LLMError(f"Gemini call failed (model={model}): {exc}") from exc
+
+        raw_text = getattr(response, "text", None) or ""
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, schema):
+            return raw_text, parsed
+        try:
+            if isinstance(parsed, dict):
+                return raw_text, schema.model_validate(parsed)
+            if raw_text:
+                return raw_text, schema.model_validate_json(raw_text)
+        except Exception as exc:
+            raise LLMError(
+                f"Gemini response did not match {schema.__name__} (model={model}): {exc}"
+            ) from exc
+        raise LLMError(f"Gemini returned no parsable content for {schema.__name__} (model={model})")
+
+
+class FakeClient:
+    """Deterministic canned responses for offline tests. No network, no key."""
+
+    def __init__(self, responses: Sequence[BaseModel | dict[str, Any] | str] | None = None) -> None:
+        self._responses = list(responses or [])
+        self.calls: list[dict[str, Any]] = []
+
+    def generate_structured(
+        self, parts: Sequence[Part], schema: type[TModel], model: str
+    ) -> tuple[str, TModel]:
+        self.calls.append({"parts": list(parts), "schema": schema, "model": model})
+        if not self._responses:
+            raise LLMError("FakeClient has no canned response queued")
+        item = self._responses.pop(0)
+        if isinstance(item, schema):
+            return json.dumps(item.model_dump(mode="json")), item
+        if isinstance(item, BaseModel):
+            payload = item.model_dump(mode="json")
+            return json.dumps(payload), schema.model_validate(payload)
+        if isinstance(item, str):
+            return item, schema.model_validate_json(item)
+        return json.dumps(item), schema.model_validate(item)
