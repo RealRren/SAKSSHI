@@ -1,6 +1,6 @@
 # Report 002: rules-engine
 
-- Branch / PR: `task/002-rules-engine` / PR link added below after `gh pr create`
+- Branch / PR: `task/002-rules-engine` / https://github.com/RealRren/SAKSSHI/pull/2
 - Status: done
 
 ## What I built (files)
