@@ -1,0 +1,12 @@
+{
+  "building_type": "load_bearing_wall_building",
+  "component_damage_percent": {
+    "foundation_and_load_bearing_walls": 80,
+    "roof": 50,
+    "electrical": 40,
+    "floor": 60
+  },
+  "wall_material": "permanent",
+  "roof_material": "permanent",
+  "permanent_foundation_min_450mm": true
+}

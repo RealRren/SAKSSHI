@@ -1,0 +1,12 @@
+{
+  "building_type": "load_bearing_wall_building",
+  "component_damage_percent": {
+    "foundation_and_load_bearing_walls": 0,
+    "roof": 0,
+    "electrical": 0,
+    "floor": 0
+  },
+  "wall_material": "tin_sheets",
+  "roof_material": "tarpaulin",
+  "permanent_foundation_min_450mm": false
+}
