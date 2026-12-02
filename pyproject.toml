@@ -13,10 +13,13 @@ dependencies = [
     "pillow",
     "imagehash",
     "pyyaml",
+    "fastapi",
+    "uvicorn",
+    "python-multipart",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "hypothesis"]
+dev = ["pytest", "hypothesis", "httpx"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

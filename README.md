@@ -52,6 +52,28 @@ python -m saakshi.cli video-timestamps --clip C.mp4 --inspection INS-001   # E4 
 - Model names live only in `config/models.yaml`; indicator codes only in `config/rules/`.
 - `runs/`, `traces/` and all media are gitignored: never commit them.
 
+## Inspection backend
+
+`src/saakshi/api/` is a local FastAPI service that runs one inspection end to end:
+create -> upload a clip (or photos) per component -> extract + recheck -> officer
+review with an audit trail -> officer-entered assessment input -> rules engine.
+No UI (that is SPEC-004).
+
+```bash
+uvicorn saakshi.api.main:app --host 127.0.0.1 --port 8000
+```
+
+- `SAAKSHI_DATA_DIR` (default `./data/raw`, gitignored) holds `saakshi.db` (plain
+  `sqlite3`), `media/` (uploads and extracted frames) and `traces/` (one JSONL
+  model trace per inspection).
+- Every write and every frame view needs an `X-Reviewer` header. **This is a
+  prototype identity, not authentication**: anyone can send any name.
+- Stored statuses are the ruleset's own (`criterion_met`, `criterion_not_met`,
+  `needs_measurement`, `needs_nbro_certificate`); the decision text is
+  "Final decision rests with the Divisional Valuation Committee".
+- Reviews require a `frame_viewed` event for every cited frame, and `/assess`
+  refuses while any observation is still `proposed` or `unverified`.
+
 ## Repo layout
 
 ```
