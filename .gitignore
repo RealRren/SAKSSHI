@@ -1,0 +1,28 @@
+# Raw household footage and anything identifying must never be committed (public repo requirement)
+data/raw/
+data/private/
+*.mp4
+*.mov
+*.m4a
+*.wav
+*.3gp
+!data/samples/public/**
+# secrets
+.env
+.env.*
+*.key
+service-account*.json
+# python / node
+__pycache__/
+.venv/
+node_modules/
+.pytest_cache/
+# traces may contain transcripts of household voice notes
+traces/private/
+
+# spike/run outputs
+runs/
+traces/
+
+# agent local state
+.freebuff/

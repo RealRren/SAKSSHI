@@ -1,0 +1,77 @@
+# DRAFT: must be verified line-by-line against the PDF by a second person before use.
+# verification: { verified_by: null, verified_on: null }
+ruleset_id: ndrsc_drs_10_2026
+title: "NDRSC Disaster Relief Services Guideline 10/2026, section 5: Definition of Completely Damaged Houses"
+issuer: "National Disaster Relief Services Centre with NBRO"
+effective_from: 2026-06-30
+source_url: "http://www.ndrsc.gov.lk/web/index.php?option=com_phocadownload&view=category&id=2&Itemid=75&lang=en"
+source_file: "10-2026_english.pdf"
+decision_authority: "Divisional Valuation Committee (s5.VIII)"
+combination: any_of   # a house is 'completely damaged' if ANY criterion below is met
+
+criteria:
+  - id: s5_I_overall_damage
+    section: "5.I"
+    kind: threshold
+    input: weighted_damage_percent      # computed by s5_V from officer-entered fractions
+    operator: ">="
+    value: 65
+    unit: percent
+    notes: "Interpretation that 5.I uses the 5.V weighting is UNRESOLVED; flag in report."
+
+  - id: s5_II_nbro_unsuitable
+    section: "5.II"
+    kind: document
+    input: nbro_unsuitable_certificate
+    operator: "=="
+    value: true
+
+  - id: s5_III_indicator_table
+    section: "5.III"
+    kind: any_indicator
+    indicators:
+      - { id: foundation_length_affected, group: foundation, input: foundation_affected_percent_of_length, operator: ">", value: 40, unit: percent, measurable_from_video: false }
+      - { id: wall_tilt, group: load_bearing_walls, input: wall_tilt_mm, operator: ">", value: 25, unit: mm, measurable_from_video: false }
+      - { id: load_capacity_reduction, group: load_bearing_walls, input: load_capacity_reduction_percent, operator: ">", value: 35, unit: percent, measurable_from_video: false, notes: "Engineering judgement" }
+      - { id: out_of_plumb, group: tilting, input: out_of_plumb_ratio, operator: ">", value: 0.0067, unit: ratio, measurable_from_video: false, notes: "1/150" }
+      - { id: rcc_crack_width, group: rcc_cracks, input: rcc_crack_width_mm, operator: ">", value: 0.3, unit: mm, measurable_from_video: false, notes: "Structural engineer advice required" }
+      - { id: structural_connection_failure, group: rcc_cracks, input: structural_connection_failure, operator: "==", value: true, measurable_from_video: partial }
+      - { id: landslide_interaction, group: landslide, input: nbro_landslide_recommendation, operator: "==", value: true, measurable_from_video: false, notes: "NBRO recommendation required" }
+      - { id: continuous_cracking, group: continuous, input: continuous_cracking_observed, operator: "==", value: true, measurable_from_video: partial }
+    visible_only_signals:   # AI may propose these as evidence; they never satisfy a threshold by themselves
+      - visible_foundation_cracks
+      - soil_erosion_under_foundation
+      - differential_settlement_cracking
+      - tilting_walls_visible
+      - jammed_door_or_window_frames
+      - loss_of_support_water_or_landslide
+      - exposed_foundation_unstable_slope
+      - wall_cracking_or_spalling
+      - retaining_wall_cracking
+      - ground_tension_cracks
+
+  - id: s5_IV_level_settlement
+    section: "5.IV"
+    kind: threshold
+    input: level_or_settlement_ratio
+    operator: ">"
+    value: 0.0067
+    unit: ratio
+
+  - id: s5_VI_temporary_house
+    section: "5.VI"
+    kind: any_of
+    conditions:
+      - { id: no_permanent_foundation, input: permanent_foundation_min_450mm, operator: "==", value: false, measurable_from_video: false }
+      - { id: temporary_walls, input: wall_material, operator: in, value: [polythene_tarpaulin, tin_sheets, reeds_illuk, planks, wattle_and_daub_no_mud_infill, cardboard_plastic, mud_bound_masonry], measurable_from_video: true }
+      - { id: non_permanent_roof, input: roof_material, operator: in, value: [illuk_reeds, tarpaulin, non_permanent_tin], measurable_from_video: true }
+
+weights_s5_V:     # "rough percentages may be taken into consideration": ADVISORY
+  advisory: true
+  load_bearing_wall_building: { foundation_and_load_bearing_walls: 70, roof: 15, electrical: 10, floor: 5 }
+  concrete_building:          { foundation_and_reinforced_concrete: 40, walls_with_finishes: 35, roof: 10, electrical: 10, floor: 5 }
+
+out_of_scope:
+  - { section: "5.VII", reason: "Committee judgement on end-of-life partial damage" }
+
+allowed_outputs: [criterion_met, criterion_not_met, needs_measurement, needs_nbro_certificate, insufficient_evidence, refer_to_divisional_valuation_committee]
