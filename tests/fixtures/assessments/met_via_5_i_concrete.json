@@ -1,0 +1,13 @@
+{
+  "building_type": "concrete_building",
+  "component_damage_percent": {
+    "foundation_and_reinforced_concrete": 80,
+    "walls_with_finishes": 70,
+    "roof": 50,
+    "electrical": 40,
+    "floor": 60
+  },
+  "wall_material": "permanent",
+  "roof_material": "permanent",
+  "permanent_foundation_min_450mm": true
+}
