@@ -10,7 +10,8 @@ Next update due: after the Day-1 spike (3 Dec)
 
 - Research and feasibility report: **done** (see README link).
 - Verdict: **conditional GO**, with the project reframed (below) and a go/pivot gate at the end of 4 Dec.
-- Code: none yet. **SPEC-001 (spike harness) issued to Freebuff.**
+- SPEC-001 spike harness: **PASS (PR #1)**, merge it. Not yet run against the live API.
+- **SPEC-002 rules engine issued to Freebuff.** Lead runs the Day-1 spike in parallel.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -28,7 +29,7 @@ Next update due: after the Day-1 spike (3 Dec)
 
 | # | Question | Owner | By |
 | --- | --- | --- | --- |
-| Q0 | GitHub repo URL (needed for PR reviews) | Lead | before first review |
+| Q7 | 10/2026 writes the tilt limit as "1/150 (0.0067)", but 1/150 = 0.00667. We use 0.0067 as written and flag it | Research | flag in submission |
 | Q2 | Build part of the project in Google Antigravity for the +5 bonus? | Lead | 3 Dec |
 | Q3 | Who on the team speaks Sinhala and who speaks Tamil (for voice notes and rating report quality)? | Team | 3 Dec |
 | Q4 | Can we reach one GN or Divisional Secretariat Technical Officer for a 15-min report review? | Team | 5 Dec |
@@ -53,5 +54,6 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-02 — Claude: reviewed PR #1 (PASS); wrote SPEC-002.
 - 2026-12-02 — Claude: moved to Freebuff loop; wrote SPEC-001.
 - 2026-12-02 — Claude: research, feasibility report, repo scaffold and handoff docs.
