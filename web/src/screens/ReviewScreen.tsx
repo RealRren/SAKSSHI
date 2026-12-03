@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../api";
 import { FrameImage } from "../components/FrameImage";
+import { Lightbox } from "../components/Lightbox";
 import { type Lang, label, translate } from "../i18n";
 import type { Detail, ObservationRow, Ruleset } from "../types";
 
@@ -18,6 +19,7 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
   const [component, setComponent] = useState("");
   const [viewed, setViewed] = useState<Set<string>>(new Set());
   const [openId, setOpenId] = useState<number | null>(null);
+  const [lightbox, setLightbox] = useState<{ frames: string[]; index: number } | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDescription, setEditDescription] = useState("");
   const [reason, setReason] = useState("");
@@ -220,13 +222,18 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
 
               {opened ? (
                 <div className="frames" data-testid={`frames-${row.id}`}>
-                  {row.observation.frame_ids.map((frameId) => (
-                    <FrameImage
+                  {row.observation.frame_ids.map((frameId, index) => (
+                    <button
                       key={frameId}
-                      frameId={frameId}
-                      alt={frameId}
-                      onShown={markViewed}
-                    />
+                      type="button"
+                      className="thumb-button"
+                      aria-label={frameId}
+                      onClick={() =>
+                        setLightbox({ frames: row.observation.frame_ids, index })
+                      }
+                    >
+                      <FrameImage frameId={frameId} alt={frameId} thumb />
+                    </button>
                   ))}
                 </div>
               ) : null}
@@ -412,6 +419,19 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
           </form>
         ) : null}
       </section>
+
+      {lightbox ? (
+        <Lightbox
+          frames={lightbox.frames}
+          index={lightbox.index}
+          lang={lang}
+          onIndex={(index) =>
+            setLightbox((current) => (current ? { ...current, index } : current))
+          }
+          onClose={() => setLightbox(null)}
+          onViewed={markViewed}
+        />
+      ) : null}
 
       {rejected.length ? (
         <details className="card">

@@ -158,3 +158,15 @@ export type Ruleset = {
 };
 
 export type Health = { status: string; fake_llm: boolean };
+
+export type ReportVersion = {
+  id: number;
+  inspection_id: string;
+  report_ref: string;
+  version: number;
+  lang: "si" | "en";
+  assessment_id: number;
+  html_sha256: string;
+  created_by: string;
+  created_at: string;
+};

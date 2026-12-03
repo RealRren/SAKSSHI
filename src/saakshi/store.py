@@ -84,6 +84,20 @@ CREATE TABLE IF NOT EXISTS assessments (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id TEXT NOT NULL REFERENCES inspections(id),
+    report_ref TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    lang TEXT NOT NULL,
+    assessment_id INTEGER NOT NULL REFERENCES assessments(id),
+    html_sha256 TEXT NOT NULL,
+    html TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(inspection_id, version)
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     inspection_id TEXT NOT NULL,
@@ -100,10 +114,11 @@ CREATE INDEX IF NOT EXISTS idx_frames_clip ON frames(clip_id);
 CREATE INDEX IF NOT EXISTS idx_observations_inspection ON observations(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_rejected_inspection ON rejected_observations(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_assessments_inspection ON assessments(inspection_id);
+CREATE INDEX IF NOT EXISTS idx_reports_inspection ON reports(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_events_inspection ON events(inspection_id);
 """
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 # Review statuses an observation can hold (docs/03_MVP_SPEC.md section 3).
 REVIEW_STATUSES: tuple[str, ...] = (
@@ -513,6 +528,62 @@ class Store:
         record = dict(row)
         record["result"] = json.loads(record["result_json"])
         return record
+
+    # --- evidence reports ----------------------------------------------
+    def next_report_version(self, inspection_id: str) -> int:
+        row = self._conn.execute(
+            "SELECT COALESCE(MAX(version), 0) AS v FROM reports WHERE inspection_id = ?",
+            (inspection_id,),
+        ).fetchone()
+        return int(row["v"]) + 1 if row else 1
+
+    def add_report(
+        self,
+        *,
+        inspection_id: str,
+        report_ref: str,
+        version: int,
+        lang: str,
+        assessment_id: int,
+        html: str,
+        html_sha256: str,
+        created_by: str,
+    ) -> int:
+        """Reports are immutable: a regeneration always inserts a new version."""
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO reports"
+                " (inspection_id, report_ref, version, lang, assessment_id,"
+                "  html_sha256, html, created_by, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    inspection_id,
+                    report_ref,
+                    version,
+                    lang,
+                    assessment_id,
+                    html_sha256,
+                    html,
+                    created_by,
+                    utcnow(),
+                ),
+            )
+        return int(cursor.lastrowid)
+
+    def report(self, report_id: int) -> dict[str, Any] | None:
+        return _row(
+            self._conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        )
+
+    def reports(self, inspection_id: str) -> list[dict[str, Any]]:
+        """Version list without the stored HTML, newest first."""
+        rows = self._conn.execute(
+            "SELECT id, inspection_id, report_ref, version, lang, assessment_id,"
+            " html_sha256, created_by, created_at FROM reports"
+            " WHERE inspection_id = ? ORDER BY version DESC",
+            (inspection_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     # --- audit log -----------------------------------------------------
     def add_event(
