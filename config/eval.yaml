@@ -1,0 +1,7 @@
+# Evaluation runner settings (SPEC-007). Plain data, never inline in code.
+#
+# tolerance: a prediction matches a label item when the indicator code is equal
+#   AND at least one cited frame index falls within
+#   [frame_start - tolerance, frame_end + tolerance].
+version: "eval-1"
+tolerance: 1

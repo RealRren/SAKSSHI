@@ -29,7 +29,7 @@ def test_blank_api_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_models_come_from_config() -> None:
     models = load_models()
-    assert set(models) == {"extraction", "comparison", "voice"}
+    assert set(models) == {"extraction", "comparison", "voice", "translation"}
     assert all(models.values())
 
 

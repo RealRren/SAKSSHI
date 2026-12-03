@@ -26,5 +26,8 @@ traces/private/
 runs/
 traces/
 
+# evaluation runner outputs (real numbers are promoted to evaluation/RESULTS.md by hand)
+evaluation/runs/
+
 # agent local state
 .freebuff/

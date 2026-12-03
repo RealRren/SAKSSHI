@@ -1,130 +1,202 @@
 # Saakshi
 
-Evidence packs for disaster-damaged house assessments in Sri Lanka.
+An evidence pack for disaster-damaged house assessments in Sri Lanka. A Grama
+Niladhari records one short clip per building component; Gemini proposes
+observations that must cite real frames; the officer confirms or corrects them;
+deterministic code applies NDRSC Guideline 10/2026 section 5 and produces a
+Sinhala/English report for the Divisional Valuation Committee.
+
 AI Kasthiram 2026 (DevFest Sri Lanka), Track 1: Government Digitalisation.
 
-> We don't replace the Grama Niladhari. We give them a consistent methodology and evidence that supports their assessment.
+## The problem
 
-## Status (2 Dec 2026)
+After the 2026 Ditwah floods and landslides, compensation depends on a technical
+assessment that a severely understaffed Grama Niladhari service produces by hand:
+about 11,500 officers cover 14,022 divisions, and committees are already working
+through tens of thousands of second-instalment cases
+([GN shortage and backlog](docs/research/SOURCES.md)). Guideline 10/2026's
+criteria mix what a camera can show with what only an instrument or a document
+can establish, so an assessment must separate visible evidence from measurements
+and referrals ([methodology](docs/02_OFFICIAL_METHODOLOGY.md)). Today the same
+damage can be recorded differently in two divisions, and a household has little to
+show for why a decision was made
+([methodology](docs/02_OFFICIAL_METHODOLOGY.md)).
 
-- Phase: **Research complete -> feasibility spike next.** No application code yet (by design).
-- Submission deadline: **Thu 10 Dec 2026, 23:59** (Sri Lanka time).
-- Full report: [Feasibility and Competition Validation Report](https://claude.ai/artifact/U3dwJAaD4xesRyPu16JoX6). Markdown copies of its key sections are in `docs/`.
+## What Saakshi does / does not do
 
-## Start here
+**Does:** structure the capture, extract proposals with Gemini, reject any claim
+that cites a frame the code did not send, require an officer to open every cited
+frame before accepting it, apply the published rules as versioned data, flag
+possible media reuse, and assemble a reproducible evidence report.
 
-| If you are... | Read |
-| --- | --- |
-| Any agent or teammate picking up work | `claude-handoff/PROJECT_STATE.md` |
-| A coding agent (Claude Code, Freebuff, other) | `AGENTS.md` |
-| Building the rules engine | `docs/02_OFFICIAL_METHODOLOGY.md`, `config/rules/ndrsc_drs_10_2026.yaml` |
-| Building the AI pipeline | `docs/03_MVP_SPEC.md`, `docs/decisions/ADR-001-frame-id-grounding.md` |
-| Testing / filming data | `docs/05_TEST_PLAN.md`, `data/README.md` |
-| Running the Day-1 spike | `spikes/day1_feasibility/PLAN.md` |
+**Does not:** decide eligibility, compensation or safety, or output an amount. It
+never says "eligible" or "approved". The only statuses are `criterion_met`,
+`criterion_not_met`, `needs_measurement`, `needs_nbro_certificate` and
+`refer_to_divisional_valuation_committee`; the decision text is "Final decision
+rests with the Divisional Valuation Committee". It does not measure crack width,
+tilt or foundation length from video; those stay officer measurements.
 
-## Spike harness
+## What works today
 
-The Day-1 spike (`spikes/day1_feasibility/PLAN.md`) runs on `src/saakshi/`.
-It extracts frames with ffmpeg, sends them to Gemini with frame-ID labels, and
-rejects any observation that cites a frame the code did not send.
+| Feature | Status | Evidence |
+| --- | --- | --- |
+| Frame index: ffmpeg frames, IDs, hashes, timestamps | Works | `tests/test_frames.py` |
+| Frame-ID grounding: unknown/unsent IDs rejected, second call re-checks each claim | Works | `tests/test_grounding.py`, `tests/api/test_inspection_flow.py` |
+| Gemini extraction of typed observations | Implemented; **live Gemini call not yet run in this repo** (offline canned client only) | `tests/test_extract.py`, `tests/test_llm.py` |
+| Guided phone capture: one clip per component, upload, analyse | Works | `web/src/__tests__/`, `tests/api/` |
+| Officer review: accept / edit / reject / add, mandatory frame views, audit log | Works | `tests/api/test_inspection_flow.py`, `web/src/__tests__/review.test.tsx` |
+| Rules engine: Guideline 10/2026 s5, per-criterion trace, boundaries | Works | `tests/rules/` (96 tests), `config/rules/ndrsc_drs_10_2026.yaml` |
+| Integrity checks: reuse, near-duplicate, capture time, short clip, missing component | Works | `tests/test_integrity.py`, `tests/api/test_integrity_api.py`, `evaluation/INTEGRITY_RESULTS.md` |
+| Evidence report: immutable HTML versions, si/en, cited thumbnails, print to PDF | Works | `tests/api/test_reports.py`, `docs/screenshots/07*,08*` |
+| Sinhala translation of finding descriptions | Implemented; canned client and failure path tested, **real translation quality unverified** | `tests/api/test_reports.py`, `tests/test_llm.py` |
+| Voice notes (Sinhala/Tamil) | CLI spike only (`saakshi.cli voice`); **not wired into the app, real API unverified** | `src/saakshi/cli.py`, `tests/test_cli.py` |
+| Evaluation runner: matching, P/R/F1, grounding, invalid IDs, latency, stability, κ | Works offline; **real-model numbers pending** | `tests/test_eval_*.py`, `evaluation/RESULTS.example.md` |
+| Tamil UI or Tamil report | Not built (Tamil fonts are bundled for place names) | `web/public/fonts/` |
 
-Requirements: Python 3.11+, `ffmpeg`/`ffprobe` on PATH, `GEMINI_API_KEY` in the
-environment (never committed).
+`python -m pytest` currently reports **219 passed**; the web app has 14 Vitest
+tests and a clean build. Most model tests use a canned client, so they prove the
+code paths, not Gemini's accuracy.
+
+## How Google AI is used
+
+Model names live only in [`config/models.yaml`](config/models.yaml); no model
+string is inlined in code.
+
+| Where | Model key | What it does |
+| --- | --- | --- |
+| Extraction | `extraction` | Frames + prompt -> typed observations citing frame IDs |
+| Re-check | `extraction` | Second call per observation, given only its cited frames, answers supported / not supported / unclear |
+| Voice notes (spike) | `voice` | Sinhala/Tamil voice note -> English summary + key terms |
+| Translation | `translation` | One batched call that renders finding descriptions in Sinhala |
+| Comparison (spike) | `comparison` | Optional model comparison experiment |
+
+Deliberately **not** Gemini: rules and thresholds (pure Python + YAML), integrity
+checks (pHash and ffprobe), frame indexing, validation, matching, metric
+arithmetic, and report assembly. Those are deterministic and unit-tested, and the
+model never receives authority over a status.
+
+## Quick start
+
+Prerequisites: **Python 3.11+**, **Node 20+**, **ffmpeg and ffprobe on PATH**.
+No admin rights and no system Python packages are needed.
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+$env:GEMINI_API_KEY = "..."             # never commit it
+.venv\Scripts\python.exe -m saakshi.serve --port 8000
+```
+
+Linux / macOS / Git Bash on Windows:
 
 ```bash
-python -m venv .venv
-.venv/Scripts/activate          # Windows;  source .venv/bin/activate elsewhere
-pip install -e ".[dev]"
-pytest                          # offline, no API key needed
+bash scripts/setup.sh
+export GEMINI_API_KEY=...               # never commit it
+.venv/bin/python -m saakshi.serve --port 8000     # .venv/Scripts/python.exe on Windows
 ```
 
-Commands (all write to `runs/<inspection_id>/`, all trace to `traces/<inspection_id>.jsonl`):
+Both setup scripts create `.venv` if needed, `pip install -e ".[dev]"`, `npm ci`
+and `npm run build` in `web/`, check ffmpeg, and are safe to re-run.
+
+Open <http://127.0.0.1:8000>. To use a phone as the camera, start it with
+`--host 0.0.0.0 --port 8000` (allow the port when the firewall asks) and open
+`http://<laptop-LAN-IP>:8000` on the phone, same Wi-Fi; uploads are processed on
+the laptop, so keep the server there.
+
+Without `GEMINI_API_KEY` the model calls fail. `SAAKSHI_FAKE_LLM=1` returns canned
+output with a red TEST MODE banner; it is for development only, never a demo.
+
+## Testing
 
 ```bash
-python -m saakshi.cli frames --clip C.mp4 --inspection INS-001 --component walls [--fps 2]
-python -m saakshi.cli extract --clip C.mp4 --inspection INS-001 --component walls [--model M]
-python -m saakshi.cli recheck --inspection INS-001 --component walls
-python -m saakshi.cli voice --audio note.m4a --lang si --inspection INS-001
-python -m saakshi.cli video-timestamps --clip C.mp4 --inspection INS-001   # E4 only
+python -m pytest                              # 219 offline tests
+cd web && npm test                            # 14 Vitest tests
+cd web && npm run build                       # tsc --noEmit + vite build
+SAAKSHI_FAKE_LLM=1 python scripts/e2e_smoke.py   # one inspection, fake mode, ffmpeg
+python scripts/repo_hygiene.py                # scans all git history
 ```
 
-- Frame IDs: `{inspection}-{component}-{idx:04d}`, `t_ms = round(idx*1000/fps)`.
-- Model names live only in `config/models.yaml`; indicator codes only in `config/rules/`.
-- `runs/`, `traces/` and all media are gitignored: never commit them.
+`src/saakshi/eval/` scores labelled clips through the same pipeline and writes
+`metrics.json` plus a per-clip CSV: per-indicator and micro/macro precision,
+recall and F1, grounding rate, invalid-ID rejections, false positives per
+undamaged clip, re-check agreement, visibility accuracy, latency, token usage,
+run-to-run stability and Cohen's κ. Label format and commands:
+[SPEC-007 report](freebuff-tasks/reports/007-report.md). `docs/05_TEST_PLAN.md`
+lists the four measurement layers.
 
-## Inspection backend
+## Results
 
-`src/saakshi/api/` is a local FastAPI service that runs one inspection end to end:
-create -> upload a clip (or photos) per component -> extract + recheck -> officer
-review with an audit trail -> officer-entered assessment input -> rules engine.
-The web app in `web/` drives the same flow.
+**Real-model evaluation pending.** No real Gemini run has been recorded in this
+repository, so no model accuracy number is claimed here.
 
-```bash
-uvicorn saakshi.api.main:app --host 127.0.0.1 --port 8000
+- [`evaluation/RESULTS.example.md`](evaluation/RESULTS.example.md) is a generated,
+  clearly marked **FAKE** run on three synthetic clips: output format only, its
+  numbers mean nothing.
+- [`evaluation/INTEGRITY_RESULTS.md`](evaluation/INTEGRITY_RESULTS.md) is a real
+  synthetic benchmark of the pHash duplicate detector (detection rates and false
+  alarms by threshold, with the chosen threshold justified).
+- When the labelled clips exist, `python -m saakshi.eval run ...` writes
+  `evaluation/RESULTS.md`; every number in it is generated, never typed.
+
+## Privacy and responsible AI
+
+- **No raw media in the repository.** Video, audio, frames and traces are
+  gitignored; `scripts/repo_hygiene.py` scans the whole history for media,
+  keys, `.env` files and NIC-like strings, and CI runs it.
+- **Pseudonymous households.** The API stores `household_ref`; a value that looks
+  like a Sri Lankan NIC is rejected at creation.
+- **No model authority.** Gemini output is a proposal. Code rejects ungrounded
+  frame IDs, an officer must open every cited frame before accepting it (D9), and
+  the rules engine reads only officer-confirmed data and officer measurements.
+- **Auditable.** Every review action, frame view, report version and integrity
+  acknowledgement is logged; reports are stored immutably with a SHA-256.
+- **Honest status.** Missing inputs produce `needs_measurement` or
+  `needs_nbro_certificate`; nothing is silently defaulted, and unresolved policy
+  questions are printed in the report's caveats.
+- **Prototype identity only.** `X-Reviewer` is a name, not authentication; there
+  is no login or role enforcement. Run it on a trusted machine.
+
+## Limitations
+
+- No live Gemini run is recorded here; extraction and translation quality on real
+  clips are unmeasured until the lead runs the evaluation. The eval set is not
+  filmed yet (20–30 clips planned), and staged clips are not real disaster
+  evidence.
+- Frame-ID grounding proves the citation exists, not that the claim is true; a
+  human check and the re-check call are the guards.
+- Measurements (crack width, tilt, foundation length) are officer-entered; video
+  cannot establish them.
+- Guideline 5.I's "65% of the entire structure" is treated as the 5.V weighted
+  percentage and flagged as advisory/unresolved; 5.IV uses 0.0067 exactly as
+  printed while 1/150 = 0.00667.
+- pHash integrity detection mostly misses 25% crops and re-filmed copies.
+- Sinhala UI and report strings are machine-drafted and need native-speaker
+  review; there is no Tamil interface or report.
+- Single machine, SQLite, no authentication; not a deployed service.
+
+## AI tools used
+
+- **Gemini API** (`google-genai`) — the product's extraction, re-check, voice and
+  translation calls.
+- **Claude** — specifications, architecture review and PR review.
+- **Freebuff** — implementation, tests and reports.
+- _(Add any other tool the team uses here before submitting.)_
+
+## Repository layout
+
+```
+claude-handoff/  project state + PR review log (architect-owned)
+freebuff-tasks/  SPEC-NNN task specs and reports
+docs/            competition, methodology, MVP spec, test plan, architecture, ADRs
+config/rules/    official criteria as versioned YAML with citations
+config/*.yaml    model names, integrity thresholds, evaluation tolerance
+src/saakshi/     pipeline, rules engine, API, report, integrity, evaluation
+web/             React + TypeScript + Vite app (capture, review, assess)
+scripts/         setup, fake-mode end-to-end smoke, repo hygiene
+evaluation/      generated results and benchmarks
+data/            evaluation data protocol (raw footage is never committed)
 ```
 
-- `SAAKSHI_DATA_DIR` (default `./data/raw`, gitignored) holds `saakshi.db` (plain
-  `sqlite3`), `media/` (uploads and extracted frames) and `traces/` (one JSONL
-  model trace per inspection).
-- Every write and every frame view needs an `X-Reviewer` header. **This is a
-  prototype identity, not authentication**: anyone can send any name.
-- Stored statuses are the ruleset's own (`criterion_met`, `criterion_not_met`,
-  `needs_measurement`, `needs_nbro_certificate`); the decision text is
-  "Final decision rests with the Divisional Valuation Committee".
-- Reviews require a `frame_viewed` event for every cited frame, and `/assess`
-  refuses while any observation is still `proposed` or `unverified`.
-- A re-extract marks earlier pending model observations `superseded` instead of
-  deleting them; superseded rows stay in the detail and the audit trail, and do
-  not block `/assess`.
-- `GET /ruleset` exposes the weights, material codes, measurement fields and
-  statuses from the YAML, which is how the UI avoids hard-coding any of them.
-
-## Web app
-
-`web/` is a mobile-first React + TypeScript + Vite app for the whole flow
-(start -> dashboard -> capture -> review -> assessment input -> result). All UI
-strings are in `web/src/i18n/en.json` and `si.json`; the Sinhala file is
-machine-drafted and carries `_review_status: needs native speaker review`.
-
-Development, two processes (Vite proxies `/api` to the API):
-
-```bash
-uvicorn saakshi.api.main:app --host 127.0.0.1 --port 8000
-cd web && npm install && npm run dev      # http://127.0.0.1:5173
-```
-
-Demo, one command (build once, then serve app and API together):
-
-```bash
-cd web && npm install && npm run build && cd ..
-python -m saakshi.serve --port 8000        # http://127.0.0.1:8000
-```
-
-Test mode (canned model output, no API key, **not for the demo**):
-
-```bash
-SAAKSHI_FAKE_LLM=1 python -m saakshi.serve
-```
-
-While it is on, `/health` reports `fake_llm: true` and the app shows a red
-banner. Tests: `cd web && npm test`. Screenshots of every screen at phone width
-are in `docs/screenshots/`. `scripts/e2e_smoke.py` runs one inspection end to
-end against fake mode.
-
-## Repo layout
-
-```
-claude-handoff/       PROJECT_STATE.md (state, decisions) + REVIEWS.md (PR review log), Claude-owned
-freebuff-tasks/       SPEC-NNN task specs for Freebuff + reports/
-AGENTS.md             rules every coding agent must follow
-docs/                 brief, competition rules, methodology, spec, tests, schedule
-docs/decisions/       architecture decision records (ADRs)
-docs/research/        sources and research notes
-config/rules/         official assessment rules as versioned data (no code)
-web/                  React + TypeScript + Vite app (capture, review, assess)
-scripts/              small operational scripts (fake-mode end-to-end smoke)
-docs/screenshots/     phone-width screenshots of every screen (synthetic data)
-spikes/               throwaway feasibility experiments
-data/                 evaluation data protocol (raw footage NEVER committed)
-evaluation/           benchmark results (real numbers only)
-```
+Architecture, components and decisions: [`docs/04_ARCHITECTURE.md`](docs/04_ARCHITECTURE.md).
+Contributor rules: [`AGENTS.md`](AGENTS.md). Licence: [MIT](LICENSE).
