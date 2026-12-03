@@ -1,6 +1,6 @@
 # Report 009: Tamil UI/report + officer notes (typed and voice)
 
-- Branch / PR: `task/009-tamil-and-notes` / PR link added after opening
+- Branch / PR: `task/009-tamil-and-notes` / https://github.com/RealRren/SAKSSHI/pull/9
 - Status: done
 
 ## What I built (files)
@@ -147,7 +147,7 @@ synthetic audio used by tests lives only in temp directories).
 | Latest note passed to extraction as context, not evidence; v1 kept; frame validation unchanged | **met** | `prompts/extract_v2.md`, note-is-not-evidence test |
 | Per-component report notes line, no audio | **met** | Report test; `data:audio` absent |
 | Eval `--prompt` + optional `note` label | **met** | Runner test |
-| CI green on the PR | **pending** | Added after the PR opens |
+| CI green on the PR | **met** | [run 47136285912](https://github.com/RealRren/SAKSSHI/actions/runs/47136285912): pytest, Vitest and build, repo hygiene all pass |
 | Screenshots (Capture typed + voice notes, `ta` report, synthetic data) | **met** | `docs/screenshots/09*`, `10*`, `11*` (synthetic photos, canned model output) |
 | Report states Tamil/Sinhala strings and voice processing are unverified with real speakers/API | **met** | This section and README limitations |
 | All existing tests still pass | **met** | 243 pytest, 22 Vitest |
