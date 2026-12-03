@@ -24,7 +24,10 @@ from saakshi.schemas import (
 
 COMPONENT = "walls"
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "assessments"
-FORBIDDEN = re.compile(r"\beligible\b|\bapproved\b|\bsafe\b|compensation amount", re.IGNORECASE)
+FORBIDDEN = re.compile(
+    r"\beligible\b|\bapproved\b|\bsafe\b|\bfraud\b|\bfake\b|compensation amount",
+    re.IGNORECASE,
+)
 FINDINGS_CUT = "Not used as findings"
 
 
@@ -191,7 +194,7 @@ def test_report_contents_hash_versions_and_events(client: TestClient, install_fa
     assert f"{inspection_id}-{COMPONENT}-0000" in html  # accepted + officer-added frame
     assert "Second B, wider crack." in html
     assert "Officer-added crack." in html
-    assert "Not run in this version" in html
+    assert "Automated similarity checks; not forensic analysis." in html
     assert "Final decision rests with the Divisional Valuation Committee" in html
 
     findings_html = html.split(FINDINGS_CUT)[0]

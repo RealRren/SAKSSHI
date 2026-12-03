@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../api";
 import { FrameImage } from "../components/FrameImage";
+import { IntegrityPanel } from "../components/IntegrityPanel";
 import { Lightbox } from "../components/Lightbox";
 import { type Lang, label, translate } from "../i18n";
 import type { Detail, ObservationRow, Ruleset } from "../types";
@@ -156,6 +157,8 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
           {error}
         </p>
       ) : null}
+
+      <IntegrityPanel inspectionId={inspectionId} lang={lang} />
 
       <label className="field">
         <span>{t("review.component")}</span>

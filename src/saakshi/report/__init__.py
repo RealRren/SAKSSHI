@@ -279,6 +279,40 @@ def _criteria(
     ]
 
 
+def _integrity_flags(
+    flags: Sequence[dict[str, Any]], parameters: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Stored flags as report rows: label, severity, explanation, status, ack."""
+    rows: list[dict[str, Any]] = []
+    for flag in flags:
+        component = flag.get("component")
+        rows.append(
+            {
+                "code": flag["code"],
+                "label": _label(
+                    parameters, f"integrity.code.{flag['code']}", flag["code"]
+                ),
+                "severity": _label(
+                    parameters,
+                    f"integrity.severity.{flag['severity']}",
+                    flag["severity"],
+                ),
+                "component_label": (
+                    _label(parameters, f"component.{component}", component)
+                    if component
+                    else ""
+                ),
+                "explanation": flag["explanation"],
+                "status": _label(
+                    parameters, f"integrity.status.{flag['status']}", flag["status"]
+                ),
+                "ack_by": flag.get("ack_by") or "",
+                "ack_reason": flag.get("ack_reason") or "",
+            }
+        )
+    return rows
+
+
 def _timestamps(value: str | None) -> str:
     if not value:
         return ""
@@ -303,6 +337,7 @@ def build_report(
     frames: dict[str, dict[str, Any]],
     ruleset: Ruleset,
     translator: Callable[[list[str]], tuple[dict[str, str] | None, str | None]] | None = None,
+    integrity_flags: Sequence[dict[str, Any]] = (),
 ) -> str:
     """Render the canonical HTML: the footer hash is still the placeholder."""
     parameters = labels(lang)
@@ -376,6 +411,7 @@ def build_report(
         "empty_components": [group.label for group in groups if not group.findings],
         "translation_note": translation_note,
         "not_used": _not_used(observations, rejected, parameters),
+        "integrity": {"flags": _integrity_flags(integrity_flags, parameters)},
         "criteria": _criteria(parameters, result),
         "weighted": {"percent": percent if percent is not None else "—"},
         "measurements": _measurements(

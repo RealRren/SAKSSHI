@@ -3,6 +3,7 @@ import type {
   Detail,
   Health,
   Inspection,
+  IntegrityFlag,
   ObservationPayload,
   ObservationRow,
   ReportVersion,
@@ -170,6 +171,23 @@ export const api = {
     request<ReportVersion>(`/inspections/${encodeURIComponent(id)}/reports`, json({ lang })),
 
   reportUrl: (reportId: number) => `${API_PREFIX}/reports/${reportId}`,
+
+  listIntegrity: (id: string) =>
+    request<{ inspection_id: string; flags: IntegrityFlag[] }>(
+      `/inspections/${encodeURIComponent(id)}/integrity`,
+    ),
+
+  rerunIntegrity: (id: string) =>
+    request<{ inspection_id: string; flags: IntegrityFlag[] }>(
+      `/inspections/${encodeURIComponent(id)}/integrity`,
+      json({}),
+    ),
+
+  acknowledgeIntegrityFlag: (flagId: number, reason: string) =>
+    request<IntegrityFlag>(`/integrity-flags/${flagId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ reason }),
+    }),
 };
 
 /**

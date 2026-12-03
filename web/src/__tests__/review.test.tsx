@@ -15,6 +15,9 @@ vi.mock("../api", async (importOriginal) => {
       getInspection: vi.fn(),
       reviewObservation: vi.fn(),
       addObservation: vi.fn(),
+      listIntegrity: vi.fn(async () => ({ inspection_id: "insp-001", flags: [] })),
+      rerunIntegrity: vi.fn(async () => ({ inspection_id: "insp-001", flags: [] })),
+      acknowledgeIntegrityFlag: vi.fn(),
     },
     fetchFrameBlob: vi.fn(async () => new Blob(["frame"], { type: "image/jpeg" })),
   };

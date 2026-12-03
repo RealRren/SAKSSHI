@@ -98,6 +98,20 @@ CREATE TABLE IF NOT EXISTS reports (
     UNIQUE(inspection_id, version)
 );
 
+CREATE TABLE IF NOT EXISTS integrity_flags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id TEXT NOT NULL REFERENCES inspections(id),
+    code TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    component TEXT,
+    evidence_json TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    ack_by TEXT,
+    ack_reason TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     inspection_id TEXT NOT NULL,
@@ -116,9 +130,12 @@ CREATE INDEX IF NOT EXISTS idx_rejected_inspection ON rejected_observations(insp
 CREATE INDEX IF NOT EXISTS idx_assessments_inspection ON assessments(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_reports_inspection ON reports(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_events_inspection ON events(inspection_id);
+CREATE INDEX IF NOT EXISTS idx_integrity_inspection ON integrity_flags(inspection_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_integrity_unique
+    ON integrity_flags(inspection_id, code, evidence_json);
 """
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 # Review statuses an observation can hold (docs/03_MVP_SPEC.md section 3).
 REVIEW_STATUSES: tuple[str, ...] = (
@@ -131,6 +148,8 @@ REVIEW_STATUSES: tuple[str, ...] = (
     "superseded",
 )
 PENDING_REVIEW_STATUSES: tuple[str, ...] = ("proposed", "unverified")
+INTEGRITY_STATUSES: tuple[str, ...] = ("open", "acknowledged")
+INTEGRITY_SEVERITIES: tuple[str, ...] = ("info", "warning")
 SUPERSEDED_REASON = "superseded_by_reextraction"
 
 
@@ -631,6 +650,86 @@ class Store:
         viewed = self.viewed_frame_ids(inspection_id, reviewer)
         return [frame_id for frame_id in frame_ids if frame_id not in viewed]
 
+    # --- integrity flags ------------------------------------------------
+    def add_integrity_flag(
+        self,
+        *,
+        inspection_id: str,
+        code: str,
+        severity: str,
+        component: str | None,
+        evidence: dict[str, Any],
+        explanation: str,
+    ) -> int:
+        if severity not in INTEGRITY_SEVERITIES:
+            raise ValueError(f"unknown integrity severity {severity!r}")
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO integrity_flags"
+                " (inspection_id, code, severity, component, evidence_json, explanation,"
+                "  status, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'open', ?)",
+                (
+                    inspection_id,
+                    code,
+                    severity,
+                    component,
+                    _dumps(evidence) or "{}",
+                    explanation,
+                    utcnow(),
+                ),
+            )
+        return int(cursor.lastrowid)
+
+    def integrity_flags(self, inspection_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM integrity_flags WHERE inspection_id = ?"
+            " ORDER BY CASE severity WHEN 'warning' THEN 0 ELSE 1 END, id",
+            (inspection_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def integrity_flag(self, flag_id: int) -> dict[str, Any] | None:
+        return _row(
+            self._conn.execute(
+                "SELECT * FROM integrity_flags WHERE id = ?", (flag_id,)
+            ).fetchone()
+        )
+
+    def delete_open_integrity_flags(self, inspection_id: str) -> int:
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM integrity_flags WHERE inspection_id = ? AND status = 'open'",
+                (inspection_id,),
+            )
+        return int(cursor.rowcount)
+
+    def acknowledge_integrity_flag(
+        self, flag_id: int, *, reviewer: str, reason: str
+    ) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE integrity_flags SET status = 'acknowledged', ack_by = ?,"
+                " ack_reason = ? WHERE id = ?",
+                (reviewer, reason, flag_id),
+            )
+
+    def all_active_clips(self) -> list[dict[str, Any]]:
+        """Every active clip of every inspection (used by the integrity checks)."""
+        rows = self._conn.execute(
+            "SELECT * FROM clips WHERE active = 1 ORDER BY inspection_id, id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def all_frames(self) -> list[dict[str, Any]]:
+        """Every frame row with its clip's inspection and component."""
+        rows = self._conn.execute(
+            "SELECT f.*, c.inspection_id AS inspection_id, c.component AS component"
+            " FROM frames f JOIN clips c ON c.id = f.clip_id"
+            " WHERE c.active = 1 ORDER BY f.frame_id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     # --- dashboard counts ----------------------------------------------
     def counts(self, inspection_id: str) -> dict[str, int]:
         observations = self.observations(inspection_id)
@@ -639,6 +738,11 @@ class Store:
             counts[observation["review_status"]] = counts.get(observation["review_status"], 0) + 1
         rejected = self._conn.execute(
             "SELECT COUNT(*) AS n FROM rejected_observations WHERE inspection_id = ?",
+            (inspection_id,),
+        ).fetchone()
+        warnings = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM integrity_flags WHERE inspection_id = ?"
+            " AND status = 'open' AND severity = 'warning'",
             (inspection_id,),
         ).fetchone()
         return {
@@ -651,4 +755,5 @@ class Store:
             "rejected": counts.get("rejected", 0),
             "superseded": counts.get("superseded", 0),
             "flagged": int(rejected["n"]) if rejected else 0,
+            "integrity_warnings": int(warnings["n"]) if warnings else 0,
         }

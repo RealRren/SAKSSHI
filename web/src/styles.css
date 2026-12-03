@@ -206,6 +206,15 @@ button:disabled {
   white-space: nowrap;
 }
 
+.chip-warning,
+.severity-warning {
+  background: #fbe3c4;
+}
+
+.thumbs figure {
+  margin: 0;
+}
+
 .obs-accepted,
 .status-criterion_met {
   background: var(--ok-bg);

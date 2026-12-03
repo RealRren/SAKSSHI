@@ -134,6 +134,7 @@ export const detail: Detail = {
     rejected: 0,
     superseded: 0,
     flagged: 0,
+    integrity_warnings: 0,
   },
 };
 

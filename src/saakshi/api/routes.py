@@ -21,8 +21,9 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..extract import EXTRACT_PROMPT_FILE, render_extract_prompt, run_extraction
-from ..frames import Frame, extract_frames, file_sha256
+from ..frames import Frame, extract_frames, file_sha256, probe_clip
 from ..grounding import recheck, validate_frame_ids
+from ..integrity import image_capture_time, refresh_integrity
 from ..llm import LLMClient, load_models
 from ..report import (
     COLOMBO,
@@ -105,6 +106,22 @@ def _require_inspection(store: Store, inspection_id: str) -> dict[str, Any]:
 
 def _payload(row: dict[str, Any]) -> dict[str, Any]:
     return json.loads(row["payload_json"])
+
+
+def _flag_view(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "inspection_id": row["inspection_id"],
+        "code": row["code"],
+        "severity": row["severity"],
+        "component": row["component"],
+        "evidence": json.loads(row["evidence_json"]),
+        "explanation": row["explanation"],
+        "status": row["status"],
+        "ack_by": row["ack_by"],
+        "ack_reason": row["ack_reason"],
+        "created_at": row["created_at"],
+    }
 
 
 def _observation_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -361,6 +378,7 @@ def upload_clip(
         retired = store.retire_clips([clip["id"] for clip in active])
         store.delete_retired_frames(inspection_id, component)
         frames = extract_frames(stored, component_dir, inspection_id, component)
+        probed = probe_clip(stored)
         clip_id = store.add_clip(
             inspection_id=inspection_id,
             component=component,
@@ -370,6 +388,8 @@ def upload_clip(
                 "media_kind": "video",
                 "frames": len(frames),
                 "original_filename": file.filename,
+                "duration_s": probed.duration_s,
+                "creation_time": probed.creation_time,
             },
             media_kind="video",
         )
@@ -399,6 +419,7 @@ def upload_clip(
             },
         )
         _set_status_if(store, inspection_id, ("draft",), "captured")
+        refresh_integrity(store, inspection_id)
         return {
             "inspection_id": inspection_id,
             "component": component,
@@ -440,6 +461,7 @@ def upload_clip(
             "media_kind": "image",
             "idx": idx,
             "original_filename": file.filename,
+            "capture_time": image_capture_time(stored),
         },
         media_kind="image",
     )
@@ -467,6 +489,7 @@ def upload_clip(
         },
     )
     _set_status_if(store, inspection_id, ("draft",), "captured")
+    refresh_integrity(store, inspection_id)
     return {
         "inspection_id": inspection_id,
         "component": component,
@@ -533,6 +556,7 @@ def extract_component(
         )
 
     store.set_status(inspection_id, "extracted")
+    refresh_integrity(store, inspection_id)
     _event(
         store,
         inspection_id,
@@ -805,6 +829,7 @@ def create_report(
         frames=frames,
         ruleset=ruleset,
         translator=translator,
+        integrity_flags=store.integrity_flags(inspection_id),
     )
     html, html_sha256 = finalize_html(canonical)
     report_id = store.add_report(
@@ -949,3 +974,80 @@ def assess(
         },
     )
     return {"assessment_id": assessment_id, "result": result_json}
+
+
+# --- integrity checks -----------------------------------------------------
+
+
+class FlagAcknowledgement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("reason is required to acknowledge an integrity flag")
+        return cleaned
+
+
+@router.get("/inspections/{inspection_id}/integrity")
+def inspection_integrity(
+    inspection_id: str, store: Store = Depends(get_store)
+) -> dict[str, Any]:
+    """Stored flags for an inspection; the UI and report read these."""
+    _require_inspection(store, inspection_id)
+    return {
+        "inspection_id": inspection_id,
+        "flags": [_flag_view(row) for row in store.integrity_flags(inspection_id)],
+    }
+
+
+@router.post("/inspections/{inspection_id}/integrity")
+def rerun_integrity(
+    inspection_id: str,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+) -> dict[str, Any]:
+    """Re-run every check: open flags are replaced, acknowledged ones are kept."""
+    _require_inspection(store, inspection_id)
+    rows = refresh_integrity(store, inspection_id)
+    _event(
+        store,
+        inspection_id,
+        reviewer,
+        "integrity_checks_run",
+        target=f"inspection:{inspection_id}",
+        after={"flags": len(rows)},
+    )
+    return {"inspection_id": inspection_id, "flags": [_flag_view(row) for row in rows]}
+
+
+@router.patch("/integrity-flags/{flag_id}")
+def acknowledge_integrity_flag(
+    flag_id: int,
+    body: FlagAcknowledgement,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+) -> dict[str, Any]:
+    """Acknowledge a flag with a reason. This never changes any other state."""
+    row = store.integrity_flag(flag_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"integrity flag not found: {flag_id}")
+    if row["status"] == "acknowledged":
+        raise HTTPException(status_code=409, detail="integrity flag already acknowledged")
+    reason = body.reason.strip()
+    store.acknowledge_integrity_flag(flag_id, reviewer=reviewer, reason=reason)
+    _event(
+        store,
+        row["inspection_id"],
+        reviewer,
+        "integrity_flag_acknowledged",
+        target=f"integrity_flag:{flag_id}",
+        before={"status": row["status"]},
+        after={"status": "acknowledged", "ack_by": reviewer, "ack_reason": reason},
+    )
+    updated = store.integrity_flag(flag_id)
+    return _flag_view(updated)  # type: ignore[arg-type]
