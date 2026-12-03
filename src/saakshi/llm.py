@@ -99,6 +99,8 @@ class GeminiClient:
             raise LLMError("google-genai is not installed: pip install -e .") from exc
         self._types = __import__("google.genai.types", fromlist=["types"])
         self._client = genai.Client(api_key=key)
+        # Last call's token usage, when the SDK reports it (SPEC-007).
+        self.last_usage: dict[str, int] | None = None
 
     def generate_structured(
         self, parts: Sequence[Part], schema: type[TModel], model: str
@@ -122,6 +124,7 @@ class GeminiClient:
         except Exception as exc:
             raise LLMError(f"Gemini call failed (model={model}): {exc}") from exc
 
+        self.last_usage = self._usage(response)
         raw_text = getattr(response, "text", None) or ""
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, schema):
@@ -136,6 +139,21 @@ class GeminiClient:
                 f"Gemini response did not match {schema.__name__} (model={model}): {exc}"
             ) from exc
         raise LLMError(f"Gemini returned no parsable content for {schema.__name__} (model={model})")
+
+    @staticmethod
+    def _usage(response: Any) -> dict[str, int] | None:
+        """Token counts when the SDK provides them; None otherwise."""
+        meta = getattr(response, "usage_metadata", None)
+        if meta is None:
+            return None
+        counts = {
+            "prompt_tokens": int(getattr(meta, "prompt_token_count", 0) or 0),
+            "output_tokens": int(getattr(meta, "candidates_token_count", 0) or 0),
+            "total_tokens": int(getattr(meta, "total_token_count", 0) or 0),
+        }
+        if not any(counts.values()):
+            return None
+        return counts
 
 
 FRAME_LABEL_RE = re.compile(r"^FRAME (\S+) t=")

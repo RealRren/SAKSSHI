@@ -8,6 +8,10 @@
 #   frames are reported as visually similar. Chosen so that unrelated images
 #   stay clear while resized/cropped/JPEG variants are still caught.
 version: "integrity-1"
+# EXIF DateTimeOriginal has no timezone. A naive value is interpreted in this
+# zone and converted to UTC; ffprobe creation_time is already UTC. Set this to
+# the zone the camera was in when the photos were taken.
+local_timezone: Asia/Colombo
 phash_distance_threshold: 10
 capture_time_future_grace_minutes: 5
 capture_time_max_age_days: 3

@@ -12,6 +12,7 @@ from typing import Any
 from .. import load_yaml
 from ..store import Store
 from .checks import (
+    DEFAULT_LOCAL_TIMEZONE,
     Flag,
     FrameRef,
     MediaRef,
@@ -44,6 +45,7 @@ def load_thresholds() -> Thresholds:
         min_clip_duration_s=float(data["min_clip_duration_s"]),
         required_components=tuple(str(item) for item in data["required_components"]),
         severities=severities,
+        local_timezone=str(data.get("local_timezone") or DEFAULT_LOCAL_TIMEZONE),
     )
 
 
@@ -54,7 +56,7 @@ def _first_frames(store: Store) -> dict[int, str]:
     return first
 
 
-def _media(store: Store) -> list[MediaRef]:
+def _media(store: Store, local_timezone: str) -> list[MediaRef]:
     first = _first_frames(store)
     rows: list[MediaRef] = []
     for clip in store.all_active_clips():
@@ -68,9 +70,10 @@ def _media(store: Store) -> list[MediaRef]:
                 sha256=str(clip["sha256"]),
                 frame_id=first.get(int(clip["id"])),
                 capture_time=parse_time(
-                    metadata.get("capture_time") or metadata.get("creation_time")
+                    metadata.get("capture_time") or metadata.get("creation_time"),
+                    local_timezone,
                 ),
-                uploaded_at=parse_time(clip["uploaded_at"]),
+                uploaded_at=parse_time(clip["uploaded_at"], local_timezone),
                 duration_s=(
                     float(metadata["duration_s"])
                     if metadata.get("duration_s") is not None
@@ -103,7 +106,7 @@ def run_checks(
     if inspection is None:
         raise ValueError(f"inspection not found: {inspection_id}")
 
-    media = _media(store)
+    media = _media(store, settings.local_timezone)
     frames = _frames(store)
     own_media = [item for item in media if item.inspection_id == inspection_id]
     other_media = [item for item in media if item.inspection_id != inspection_id]
@@ -116,7 +119,9 @@ def run_checks(
     flags.extend(media_reused_across_components(own_frames, settings))
     flags.extend(
         capture_time_flags(
-            own_media, parse_time(inspection["created_at"]), settings
+            own_media,
+            parse_time(inspection["created_at"], settings.local_timezone),
+            settings,
         )
     )
     flags.extend(clip_too_short(own_media, settings))

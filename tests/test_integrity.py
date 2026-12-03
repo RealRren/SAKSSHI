@@ -108,6 +108,7 @@ def test_config_thresholds_are_loaded_from_yaml() -> None:
     assert thresholds.required_components == ("roof", "walls", "foundation", "floor")
     assert thresholds.severity("clip_reused_elsewhere") == "warning"
     assert thresholds.severity("component_missing") == "info"
+    assert thresholds.local_timezone == "Asia/Colombo"
 
 
 def test_same_file_in_another_inspection_is_flagged() -> None:
@@ -247,11 +248,35 @@ def test_missing_required_components_are_flagged() -> None:
 
 
 def test_parse_time_accepts_iso_and_exif() -> None:
+    # ffprobe creation_time is already UTC.
     assert parse_time("2026-12-03T10:00:00.000000Z") == datetime(
         2026, 12, 3, 10, 0, tzinfo=timezone.utc
     )
+    # A naive EXIF time is local time (Asia/Colombo, UTC+5:30) -> 04:30 UTC.
     assert parse_time("2026:12:03 10:00:00") == datetime(
+        2026, 12, 3, 4, 30, tzinfo=timezone.utc
+    )
+    assert parse_time("2026:12:03 10:00:00", "UTC") == datetime(
         2026, 12, 3, 10, 0, tzinfo=timezone.utc
     )
     assert parse_time(None) is None
     assert parse_time("not a time") is None
+
+
+def test_naive_exif_equal_to_local_upload_time_is_not_after_upload() -> None:
+    """The PR #6 review fix: EXIF is local time, upload time is UTC."""
+    capture = parse_time("2026:12:03 10:00:00")  # 04:30 UTC in Colombo
+    uploaded = datetime(2026, 12, 3, 4, 35, tzinfo=timezone.utc)
+    created = datetime(2026, 12, 3, 5, 0, tzinfo=timezone.utc)
+    assert capture_time_flags(
+        [media(capture_time=capture, uploaded_at=uploaded)], created, T
+    ) == []
+
+    # Reading the same EXIF value as UTC is what used to raise a false warning.
+    mistaken = parse_time("2026:12:03 10:00:00", "UTC")
+    assert [
+        flag.code
+        for flag in capture_time_flags(
+            [media(capture_time=mistaken, uploaded_at=uploaded)], created, T
+        )
+    ] == ["capture_time_after_upload"]

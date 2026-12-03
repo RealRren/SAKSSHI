@@ -7,7 +7,7 @@ claim fraud, tampering or an automated decision.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Iterable, Sequence
 
 import imagehash
@@ -16,6 +16,13 @@ import imagehash
 REUSE_WORDING = "Possible reuse — check"
 
 MAX_MATCHES_PER_CLIP = 3
+
+# EXIF DateTimeOriginal carries no timezone; the configured local zone is used.
+DEFAULT_LOCAL_TIMEZONE = "Asia/Colombo"
+_FIXED_OFFSETS = {
+    "Asia/Colombo": timedelta(hours=5, minutes=30),
+    "UTC": timedelta(0),
+}
 
 
 @dataclass(frozen=True)
@@ -52,6 +59,7 @@ class Thresholds:
     min_clip_duration_s: float
     required_components: tuple[str, ...]
     severities: dict[str, str] = field(default_factory=dict)
+    local_timezone: str = DEFAULT_LOCAL_TIMEZONE
 
     def severity(self, code: str) -> str:
         return self.severities.get(code, "info")
@@ -68,11 +76,31 @@ class Flag:
     explanation: str
 
 
-def parse_time(value: Any) -> datetime | None:
-    """Parse ffprobe/ISO timestamps and EXIF `YYYY:MM:DD HH:MM:SS` as UTC.
+def local_zone(name: str) -> tzinfo:
+    """The configured local zone, with a fixed-offset fallback without tzdata."""
+    try:
+        from zoneinfo import ZoneInfo
 
-    EXIF has no timezone; treating it as UTC is an assumption documented in the
-    report. Unparseable values give None, which becomes `capture_time_missing`.
+        return ZoneInfo(name)
+    except Exception:  # noqa: BLE001 - Windows without tzdata, or unknown zone
+        offset = _FIXED_OFFSETS.get(name)
+        if offset is None:
+            raise ValueError(
+                f"unknown local timezone {name!r} and no tz database is available; "
+                "install tzdata or use a zone with a built-in fallback"
+            ) from None
+        return timezone(offset, name)
+
+
+def parse_time(
+    value: Any, local_timezone: str = DEFAULT_LOCAL_TIMEZONE
+) -> datetime | None:
+    """Parse ffprobe/ISO timestamps and EXIF `YYYY:MM:DD HH:MM:SS` to UTC.
+
+    EXIF has no timezone: a naive value is read in `local_timezone` (config
+    `integrity.yaml: local_timezone`) and converted to UTC. ffprobe
+    `creation_time` is already UTC and is left alone. Unparseable values give
+    None, which becomes `capture_time_missing`.
     """
     if value is None:
         return None
@@ -90,7 +118,7 @@ def parse_time(value: Any) -> datetime | None:
     if moment is None:
         return None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=timezone.utc)
+        moment = moment.replace(tzinfo=local_zone(local_timezone))
     return moment.astimezone(timezone.utc)
 
 
