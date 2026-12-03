@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { FrameImage } from "../components/FrameImage";
+import { IntegrityPanel } from "../components/IntegrityPanel";
+import { VoiceNoteRecorder } from "../components/VoiceNoteRecorder";
 import { type Lang, label, translate } from "../i18n";
-import type { Detail, Ruleset } from "../types";
+import type { Detail, Note, Ruleset } from "../types";
 
 type Props = {
   inspectionId: string;
@@ -14,12 +16,40 @@ type Props = {
 
 type Busy = Record<string, "uploading" | "analysing" | undefined>;
 
+/** Play a note's audio through an authenticated fetch (an <audio src> cannot send the header). */
+function NoteAudio({ noteId, labelText }: { noteId: number; labelText: string }) {
+  const [url, setUrl] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    let objectUrl = "";
+    api
+      .fetchNoteAudio(noteId)
+      .then((blob) => {
+        if (!alive) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        // The summary still shows if the audio cannot be fetched.
+      });
+    return () => {
+      alive = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [noteId]);
+
+  return url ? <audio controls src={url} aria-label={labelText} /> : null;
+}
+
 export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(lang, key, vars);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<Busy>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [noteMessages, setNoteMessages] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -39,6 +69,11 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
     return detail.clips
       .filter((clip) => clip.component === component)
       .flatMap((clip) => clip.frame_ids);
+  }
+
+  function latestNote(component: string): Note | undefined {
+    const notes = (detail?.notes ?? []).filter((note) => note.component === component);
+    return notes[notes.length - 1];
   }
 
   async function upload(component: string, file: File | undefined) {
@@ -86,6 +121,45 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
     }
   }
 
+  async function saveTypedNote(component: string) {
+    const text = (drafts[component] ?? "").trim();
+    if (!text) return;
+    setNoteMessages((current) => ({ ...current, [component]: "" }));
+    try {
+      await api.addTypedNote(
+        inspectionId,
+        component,
+        text,
+        detail?.inspection.language ?? lang,
+      );
+      setDrafts((current) => ({ ...current, [component]: "" }));
+      await load();
+      setNoteMessages((current) => ({
+        ...current,
+        [component]: t("capture.notes.saved"),
+      }));
+    } catch (caught) {
+      setNoteMessages((current) => ({
+        ...current,
+        [component]: caught instanceof Error ? caught.message : t("common.error"),
+      }));
+    }
+  }
+
+  async function saveVoiceNote(component: string, audio: Blob) {
+    await api.addVoiceNote(
+      inspectionId,
+      component,
+      audio,
+      detail?.inspection.language ?? lang,
+    );
+    await load();
+    setNoteMessages((current) => ({
+      ...current,
+      [component]: t("capture.notes.saved"),
+    }));
+  }
+
   return (
     <main className="screen">
       <div className="card-head">
@@ -102,10 +176,14 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
       <p className="guidance">{t("capture.guidance")}</p>
       {error ? <p className="error">{error}</p> : null}
 
+      <IntegrityPanel inspectionId={inspectionId} lang={lang} />
+
       <ul className="list">
         {ruleset.components.map((component) => {
           const frames = framesFor(component);
           const state = busy[component];
+          const latest = latestNote(component);
+          const draft = drafts[component] ?? "";
           return (
             <li key={component} className="card" data-testid={`component-${component}`}>
               <div className="card-head">
@@ -147,6 +225,68 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
                 {state === "analysing" ? t("capture.analysing") : t("capture.analyse")}
               </button>
               {messages[component] ? <p className="hint">{messages[component]}</p> : null}
+
+              <section className="note-block" data-testid={`notes-${component}`}>
+                <h3>{t("capture.notes.heading")}</h3>
+                <p className="hint">{t("capture.notes.hint")}</p>
+                {latest ? (
+                  <div className="latest-note">
+                    <p className="hint">
+                      {t("capture.notes.latest")} ·{" "}
+                      {t("capture.notes.by", { reviewer: latest.created_by })}
+                    </p>
+                    {latest.kind === "typed" ? (
+                      <p>{latest.text}</p>
+                    ) : latest.summary?.intelligible &&
+                      latest.summary.english_summary ? (
+                      <>
+                        <p>{latest.summary.english_summary}</p>
+                        <p className="hint">{t("capture.notes.summary_label")}</p>
+                      </>
+                    ) : (
+                      <p className="hint">{t("capture.notes.unprocessed")}</p>
+                    )}
+                    {latest.has_audio ? (
+                      <NoteAudio
+                        noteId={latest.id}
+                        labelText={t("capture.notes.summary_label")}
+                      />
+                    ) : null}
+                  </div>
+                ) : (
+                  <p className="hint">{t("capture.notes.none")}</p>
+                )}
+                <label className="field">
+                  <span>{t("capture.notes.heading")}</span>
+                  <textarea
+                    value={draft}
+                    rows={2}
+                    placeholder={t("capture.notes.placeholder")}
+                    onChange={(event) =>
+                      setDrafts((current) => ({
+                        ...current,
+                        [component]: event.target.value,
+                      }))
+                    }
+                  />
+                </label>
+                <div className="row wrap">
+                  <button
+                    type="button"
+                    disabled={!draft.trim()}
+                    onClick={() => void saveTypedNote(component)}
+                  >
+                    {t("capture.notes.save")}
+                  </button>
+                  <VoiceNoteRecorder
+                    lang={lang}
+                    onRecorded={(audio) => saveVoiceNote(component, audio)}
+                  />
+                </div>
+                {noteMessages[component] ? (
+                  <p className="hint">{noteMessages[component]}</p>
+                ) : null}
+              </section>
             </li>
           );
         })}

@@ -10,27 +10,43 @@ import hashlib
 import json
 import re
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 import imagehash
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from ..extract import EXTRACT_PROMPT_FILE, render_extract_prompt, run_extraction
-from ..frames import Frame, extract_frames, file_sha256
+from .. import load_prompt
+from ..extract import (
+    DEFAULT_EXTRACT_PROMPT,
+    render_extract_prompt,
+    run_extraction,
+)
+from ..frames import Frame, extract_frames, file_sha256, probe_clip
 from ..grounding import recheck, validate_frame_ids
-from ..llm import LLMClient, load_models
+from ..integrity import image_capture_time, refresh_integrity
+from ..llm import FilePart, LLMClient, TextPart, load_models
+from ..report import (
+    COLOMBO,
+    FINDING_STATUSES,
+    build_report,
+    finalize_html,
+    translate_descriptions,
+)
+from ..report.translate import target_for
 from ..rules import AssessmentInput, evaluate, load_ruleset
-from ..schemas import COMPONENTS, Observation
+from ..schemas import COMPONENTS, Observation, VoiceNoteResult
 from ..store import PENDING_REVIEW_STATUSES, Store
 from ..trace import Tracer
 from .deps import (
     fake_llm_enabled,
     get_data_dir,
     get_llm_client,
+    get_optional_llm_client,
     get_store,
     require_reviewer,
 )
@@ -48,6 +64,20 @@ IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png"}
 VIDEO_TYPES = {"video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm"}
 
 MAX_IMAGES_PER_COMPONENT = 10
+THUMB_MAX_PX = 320
+# SPEC-009: a voice note is at most 60 seconds; the browser caps it and the
+# server rejects anything longer using the ffprobe duration.
+MAX_NOTE_SECONDS = 60
+AUDIO_TYPES = {
+    "audio/webm": ".webm",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/ogg": ".ogg",
+    "audio/mpeg": ".mp3",
+}
+VOICE_PROMPT_FILE = "prompts/voice_v2.md"
 
 
 class InspectionCreate(BaseModel):
@@ -94,6 +124,61 @@ def _require_inspection(store: Store, inspection_id: str) -> dict[str, Any]:
 
 def _payload(row: dict[str, Any]) -> dict[str, Any]:
     return json.loads(row["payload_json"])
+
+
+def _flag_view(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "inspection_id": row["inspection_id"],
+        "code": row["code"],
+        "severity": row["severity"],
+        "component": row["component"],
+        "evidence": json.loads(row["evidence_json"]),
+        "explanation": row["explanation"],
+        "status": row["status"],
+        "ack_by": row["ack_by"],
+        "ack_reason": row["ack_reason"],
+        "created_at": row["created_at"],
+    }
+
+
+def _note_text(row: dict[str, Any] | None) -> str | None:
+    """The latest note's context text: typed text, or a processed voice summary."""
+    if row is None:
+        return None
+    if row["kind"] == "typed":
+        text = (row.get("text") or "").strip()
+        return text or None
+    summary = _note_summary(row)
+    if not summary.get("intelligible"):
+        return None
+    text = str(summary.get("english_summary") or "").strip()
+    return text or None
+
+
+def _note_summary(row: dict[str, Any]) -> dict[str, Any]:
+    if not row.get("summary_json"):
+        return {}
+    try:
+        value = json.loads(str(row["summary_json"]))
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _note_view(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "inspection_id": row["inspection_id"],
+        "component": row["component"],
+        "kind": row["kind"],
+        "text": row["text"],
+        "lang": row["lang"],
+        "summary": _note_summary(row) or None,
+        "has_audio": bool(row["audio_path"]),
+        "created_by": row["created_by"],
+        "created_at": row["created_at"],
+    }
 
 
 def _observation_view(row: dict[str, Any]) -> dict[str, Any]:
@@ -143,6 +228,24 @@ def _check_views(
                 "missing_frame_ids": missing,
             },
         )
+
+
+def _thumbnail(data_dir: Path, frame_sha256: str, path: Path) -> bytes:
+    """Downscaled JPEG (longest side 320 px), cached by file hash; never logs a view.
+
+    The cache key is the file hash, not the frame ID: replacing a clip reuses the
+    same frame IDs with new pixels.
+    """
+    cache_dir = data_dir / "thumbs"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cached = cache_dir / f"{str(frame_sha256)[:32]}.jpg"
+    if cached.is_file():
+        return cached.read_bytes()
+    with Image.open(path) as image:
+        image = image.convert("RGB")
+        image.thumbnail((THUMB_MAX_PX, THUMB_MAX_PX), Image.Resampling.LANCZOS)
+        image.save(cached, "JPEG", quality=80)
+    return cached.read_bytes()
 
 
 def _component_frames(store: Store, inspection_id: str, component: str) -> list[str]:
@@ -271,6 +374,7 @@ def inspection_detail(
         ],
         "assessment_input": store.get_assessment_input(inspection_id),
         "latest_assessment": store.latest_assessment(inspection_id),
+        "notes": [_note_view(row) for row in store.notes(inspection_id)],
         "counts": store.counts(inspection_id),
     }
 
@@ -332,6 +436,7 @@ def upload_clip(
         retired = store.retire_clips([clip["id"] for clip in active])
         store.delete_retired_frames(inspection_id, component)
         frames = extract_frames(stored, component_dir, inspection_id, component)
+        probed = probe_clip(stored)
         clip_id = store.add_clip(
             inspection_id=inspection_id,
             component=component,
@@ -341,6 +446,8 @@ def upload_clip(
                 "media_kind": "video",
                 "frames": len(frames),
                 "original_filename": file.filename,
+                "duration_s": probed.duration_s,
+                "creation_time": probed.creation_time,
             },
             media_kind="video",
         )
@@ -370,6 +477,7 @@ def upload_clip(
             },
         )
         _set_status_if(store, inspection_id, ("draft",), "captured")
+        refresh_integrity(store, inspection_id)
         return {
             "inspection_id": inspection_id,
             "component": component,
@@ -411,6 +519,7 @@ def upload_clip(
             "media_kind": "image",
             "idx": idx,
             "original_filename": file.filename,
+            "capture_time": image_capture_time(stored),
         },
         media_kind="image",
     )
@@ -438,6 +547,7 @@ def upload_clip(
         },
     )
     _set_status_if(store, inspection_id, ("draft",), "captured")
+    refresh_integrity(store, inspection_id)
     return {
         "inspection_id": inspection_id,
         "component": component,
@@ -465,11 +575,14 @@ def extract_component(
     frames_by_id = {frame.frame_id: frame for frame in frames}
 
     model = load_models()["extraction"]
-    prompt_text = render_extract_prompt()
+    # SPEC-009: the latest note is context for the model, never evidence.
+    note_text = _note_text(store.latest_note(inspection_id, component))
+    prompt_file = DEFAULT_EXTRACT_PROMPT
+    prompt_text = render_extract_prompt(prompt_file, note_text)
     tracer = Tracer(
         inspection_id,
         directory=data_dir / "traces",
-        prompt_file=EXTRACT_PROMPT_FILE,
+        prompt_file=prompt_file,
         prompt_text=prompt_text,
     )
 
@@ -477,7 +590,15 @@ def extract_component(
     superseded_ids = [row["id"] for row in superseded]
     store.supersede_observations(superseded_ids)
 
-    run = run_extraction(frames, component, client, model, tracer=tracer)
+    run = run_extraction(
+        frames,
+        component,
+        client,
+        model,
+        tracer=tracer,
+        prompt_file=prompt_file,
+        note=note_text,
+    )
 
     stored: list[dict[str, Any]] = []
     for observation in run.observations:
@@ -504,6 +625,7 @@ def extract_component(
         )
 
     store.set_status(inspection_id, "extracted")
+    refresh_integrity(store, inspection_id)
     _event(
         store,
         inspection_id,
@@ -514,17 +636,21 @@ def extract_component(
         after={
             "component": component,
             "model": model,
+            "prompt_file": run.prompt_file,
             "prompt_sha256": run.prompt_sha256,
             "sent_frame_ids": run.sent_frame_ids,
             "stored": stored,
             "rejected": len(run.rejected),
+            "officer_note_used": bool(note_text),
         },
     )
     return {
         "inspection_id": inspection_id,
         "component": component,
         "model": model,
+        "prompt_file": run.prompt_file,
         "prompt_sha256": run.prompt_sha256,
+        "officer_note_used": bool(note_text),
         "sent_frame_ids": run.sent_frame_ids,
         "stored": stored,
         "rejected": [
@@ -539,15 +665,25 @@ def extract_component(
 @router.get("/frames/{frame_id}")
 def get_frame(
     frame_id: str,
+    thumb: bool = Query(
+        default=False,
+        description="Downscaled JPEG (longest side 320 px); does not count as a view",
+    ),
     reviewer: str = Depends(require_reviewer),
     store: Store = Depends(get_store),
-) -> FileResponse:
+    data_dir: Path = Depends(get_data_dir),
+) -> Response:
+    """D9: thumbnails never log `frame_viewed`; only the full-size view does."""
     frame = store.frame(frame_id)
     if frame is None:
         raise HTTPException(status_code=404, detail=f"frame not found: {frame_id}")
     path = Path(frame["path"])
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"frame file missing: {frame_id}")
+    if thumb:
+        return Response(
+            content=_thumbnail(data_dir, str(frame["sha256"]), path), media_type="image/jpeg"
+        )
     inspection_id = store.clip_inspection_id(int(frame["clip_id"])) or ""
     _event(
         store,
@@ -562,6 +698,174 @@ def get_frame(
 
 
 # --- officer review ------------------------------------------------------
+
+
+# --- officer notes (SPEC-009) ---------------------------------------------
+
+
+@router.post("/inspections/{inspection_id}/components/{component}/notes", status_code=201)
+def add_note(
+    inspection_id: str,
+    component: str,
+    kind: Literal["typed", "voice"] = Form(...),
+    text: str | None = Form(default=None),
+    lang: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+    client: LLMClient | None = Depends(get_optional_llm_client),
+    data_dir: Path = Depends(get_data_dir),
+) -> dict[str, Any]:
+    """A typed note, or a recorded (<= 60 s) voice note summarised by Gemini.
+
+    A note is context, never evidence: extraction still requires cited frames.
+    Every save inserts a row, so edits keep the earlier note in the audit trail.
+    """
+    _require_inspection(store, inspection_id)
+    if component not in COMPONENTS:
+        raise HTTPException(status_code=422, detail=f"component must be one of {list(COMPONENTS)}")
+
+    if kind == "typed":
+        cleaned = (text or "").strip()
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="a typed note needs text")
+        if len(cleaned) > 2000:
+            raise HTTPException(status_code=422, detail="a typed note is limited to 2000 characters")
+        note_id = store.add_note(
+            inspection_id=inspection_id,
+            component=component,
+            kind="typed",
+            text=cleaned,
+            lang=(lang or None),
+            created_by=reviewer,
+        )
+        _event(
+            store,
+            inspection_id,
+            reviewer,
+            "note_added",
+            target=f"note:{note_id}",
+            after={"note_id": note_id, "component": component, "kind": "typed"},
+        )
+        return {"note": _note_view(store.note(note_id)), "processed": True}
+
+    if file is None:
+        raise HTTPException(status_code=422, detail="a voice note needs an audio file")
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type not in AUDIO_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                f"unsupported audio type {content_type or '<missing>'}; "
+                f"expected one of {sorted(AUDIO_TYPES)}"
+            ),
+        )
+    data = file.file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="uploaded audio is empty")
+    sha256 = hashlib.sha256(data).hexdigest()
+
+    audio_dir = data_dir / "media" / inspection_id / component / "notes"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    stored = audio_dir / f"{sha256[:12]}{AUDIO_TYPES[content_type]}"
+    stored.write_bytes(data)
+
+    try:
+        duration = probe_clip(stored).duration_s
+    except Exception as exc:  # noqa: BLE001 - a bad audio file is a 422, not a 500
+        stored.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=f"the audio could not be read: {exc}") from exc
+    if duration is None:
+        stored.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail="the audio duration could not be read")
+    if float(duration) > MAX_NOTE_SECONDS:
+        stored.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"voice notes are limited to {MAX_NOTE_SECONDS} seconds "
+                f"(this one is {float(duration):.0f} s)"
+            ),
+        )
+
+    summary: dict[str, Any]
+    processed = False
+    if client is None:
+        summary = {
+            "intelligible": False,
+            "english_summary": "",
+            "key_terms": [],
+            "error": "no model client is configured",
+        }
+    else:
+        model = load_models()["voice"]
+        prompt_text = load_prompt("voice_v2.md")
+        tracer = Tracer(
+            inspection_id,
+            directory=data_dir / "traces",
+            prompt_file=VOICE_PROMPT_FILE,
+            prompt_text=prompt_text,
+        )
+        try:
+            result = tracer.call(
+                client,
+                [TextPart(prompt_text), FilePart(data, content_type)],
+                VoiceNoteResult,
+                model,
+                input_file_sha256=sha256,
+            )
+            summary = result.model_dump(mode="json")  # type: ignore[attr-defined]
+            processed = bool(summary.get("intelligible"))
+        except Exception as exc:  # noqa: BLE001 - a failed note must never block
+            summary = {
+                "intelligible": False,
+                "english_summary": "",
+                "key_terms": [],
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    note_id = store.add_note(
+        inspection_id=inspection_id,
+        component=component,
+        kind="voice",
+        lang=(lang or None),
+        audio_path=str(stored),
+        audio_sha256=sha256,
+        summary=summary,
+        created_by=reviewer,
+    )
+    _event(
+        store,
+        inspection_id,
+        reviewer,
+        "note_added",
+        target=f"note:{note_id}",
+        after={
+            "note_id": note_id,
+            "component": component,
+            "kind": "voice",
+            "audio_sha256": sha256,
+            "duration_s": round(float(duration), 1),
+            "intelligible": bool(summary.get("intelligible")),
+        },
+    )
+    return {"note": _note_view(store.note(note_id)), "processed": processed}
+
+
+@router.get("/notes/{note_id}/audio")
+def note_audio(
+    note_id: int,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+) -> FileResponse:
+    """The recorded audio for a voice note; never included in the report."""
+    row = store.note(note_id)
+    if row is None or not row["audio_path"]:
+        raise HTTPException(status_code=404, detail=f"no audio for note {note_id}")
+    path = Path(str(row["audio_path"]))
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"audio file missing for note {note_id}")
+    return FileResponse(path)
 
 
 @router.patch("/observations/{observation_id}")
@@ -684,6 +988,153 @@ def add_officer_observation(
     return _observation_view(updated)  # type: ignore[arg-type]
 
 
+# --- evidence report -------------------------------------------------------
+
+
+class ReportCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lang: Literal["si", "en", "ta"]
+
+
+@router.post("/inspections/{inspection_id}/reports", status_code=201)
+def create_report(
+    inspection_id: str,
+    body: ReportCreate,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+    client: LLMClient | None = Depends(get_optional_llm_client),
+    data_dir: Path = Depends(get_data_dir),
+) -> dict[str, Any]:
+    """Render and store one immutable report version; 409 until the review is done."""
+    _require_inspection(store, inspection_id)
+    observations = store.observations(inspection_id)
+    pending = [
+        {"id": row["id"], "review_status": row["review_status"]}
+        for row in observations
+        if row["review_status"] in PENDING_REVIEW_STATUSES
+    ]
+    if pending:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "every observation must be reviewed before a report",
+                "pending": pending,
+            },
+        )
+    assessment = store.latest_assessment(inspection_id)
+    if assessment is None:
+        raise HTTPException(
+            status_code=409,
+            detail="no assessment snapshot yet; run POST /inspections/{id}/assess first",
+        )
+
+    ruleset = load_ruleset()
+    frames: dict[str, dict[str, Any]] = {}
+    for row in observations:
+        if row["review_status"] not in FINDING_STATUSES:
+            continue
+        for frame_id in _payload(row).get("frame_ids", []):
+            if frame_id in frames:
+                continue
+            frame = store.frame(frame_id)
+            if frame is not None:
+                frames[frame_id] = frame
+
+    translator = None
+    target = target_for(body.lang)
+    if target is not None and client is not None:
+        model = load_models()["translation"]
+        tracer = Tracer(
+            inspection_id,
+            directory=data_dir / "traces",
+            prompt_file=target[0],
+        )
+
+        def translator(descriptions: list[str]) -> tuple[dict[str, str] | None, str | None]:
+            return translate_descriptions(
+                descriptions,
+                client=client,
+                model=model,
+                tracer=tracer,
+                lang=body.lang,
+            )
+
+    version = store.next_report_version(inspection_id)
+    report_ref = f"{inspection_id}-R{version:02d}"
+    canonical = build_report(
+        report_ref=report_ref,
+        version=version,
+        lang=body.lang,
+        generated_at=datetime.now(COLOMBO),
+        inspection=store.get_inspection(inspection_id),  # type: ignore[arg-type]
+        observations=observations,
+        rejected=store.rejected(inspection_id),
+        assessment=assessment,
+        assessment_input=store.get_assessment_input(inspection_id),
+        frames=frames,
+        ruleset=ruleset,
+        translator=translator,
+        integrity_flags=store.integrity_flags(inspection_id),
+        notes=store.latest_notes(inspection_id),
+    )
+    html, html_sha256 = finalize_html(canonical)
+    report_id = store.add_report(
+        inspection_id=inspection_id,
+        report_ref=report_ref,
+        version=version,
+        lang=body.lang,
+        assessment_id=int(assessment["id"]),
+        html=html,
+        html_sha256=html_sha256,
+        created_by=reviewer,
+    )
+    stored = store.report(report_id)
+    _event(
+        store,
+        inspection_id,
+        reviewer,
+        "report_generated",
+        target=f"report:{report_id}",
+        after={
+            "report_id": report_id,
+            "report_ref": report_ref,
+            "version": version,
+            "lang": body.lang,
+            "assessment_id": int(assessment["id"]),
+            "html_sha256": html_sha256,
+        },
+    )
+    assert stored is not None
+    return {
+        "id": report_id,
+        "report_ref": report_ref,
+        "version": version,
+        "lang": body.lang,
+        "assessment_id": int(assessment["id"]),
+        "html_sha256": html_sha256,
+        "created_by": reviewer,
+        "created_at": stored["created_at"],
+    }
+
+
+@router.get("/inspections/{inspection_id}/reports")
+def list_reports(
+    inspection_id: str, store: Store = Depends(get_store)
+) -> list[dict[str, Any]]:
+    _require_inspection(store, inspection_id)
+    return store.reports(inspection_id)
+
+
+@router.get("/reports/{report_id}")
+def report_html(report_id: int, store: Store = Depends(get_store)) -> HTMLResponse:
+    """The stored HTML, exactly as stored; no reviewer header (a printable link)."""
+    report = store.report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"report not found: {report_id}")
+    return HTMLResponse(content=str(report["html"]), media_type="text/html; charset=utf-8")
+
+
 # --- assessment ----------------------------------------------------------
 
 
@@ -770,3 +1221,80 @@ def assess(
         },
     )
     return {"assessment_id": assessment_id, "result": result_json}
+
+
+# --- integrity checks -----------------------------------------------------
+
+
+class FlagAcknowledgement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("reason is required to acknowledge an integrity flag")
+        return cleaned
+
+
+@router.get("/inspections/{inspection_id}/integrity")
+def inspection_integrity(
+    inspection_id: str, store: Store = Depends(get_store)
+) -> dict[str, Any]:
+    """Stored flags for an inspection; the UI and report read these."""
+    _require_inspection(store, inspection_id)
+    return {
+        "inspection_id": inspection_id,
+        "flags": [_flag_view(row) for row in store.integrity_flags(inspection_id)],
+    }
+
+
+@router.post("/inspections/{inspection_id}/integrity")
+def rerun_integrity(
+    inspection_id: str,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+) -> dict[str, Any]:
+    """Re-run every check: open flags are replaced, acknowledged ones are kept."""
+    _require_inspection(store, inspection_id)
+    rows = refresh_integrity(store, inspection_id)
+    _event(
+        store,
+        inspection_id,
+        reviewer,
+        "integrity_checks_run",
+        target=f"inspection:{inspection_id}",
+        after={"flags": len(rows)},
+    )
+    return {"inspection_id": inspection_id, "flags": [_flag_view(row) for row in rows]}
+
+
+@router.patch("/integrity-flags/{flag_id}")
+def acknowledge_integrity_flag(
+    flag_id: int,
+    body: FlagAcknowledgement,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+) -> dict[str, Any]:
+    """Acknowledge a flag with a reason. This never changes any other state."""
+    row = store.integrity_flag(flag_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"integrity flag not found: {flag_id}")
+    if row["status"] == "acknowledged":
+        raise HTTPException(status_code=409, detail="integrity flag already acknowledged")
+    reason = body.reason.strip()
+    store.acknowledge_integrity_flag(flag_id, reviewer=reviewer, reason=reason)
+    _event(
+        store,
+        row["inspection_id"],
+        reviewer,
+        "integrity_flag_acknowledged",
+        target=f"integrity_flag:{flag_id}",
+        before={"status": row["status"]},
+        after={"status": "acknowledged", "ack_by": reviewer, "ack_reason": reason},
+    )
+    updated = store.integrity_flag(flag_id)
+    return _flag_view(updated)  # type: ignore[arg-type]

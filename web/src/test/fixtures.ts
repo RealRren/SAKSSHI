@@ -86,6 +86,7 @@ const inspection = {
 
 export const detail: Detail = {
   inspection,
+  notes: [],
   clips: [
     {
       id: 1,
@@ -134,5 +135,46 @@ export const detail: Detail = {
     rejected: 0,
     superseded: 0,
     flagged: 0,
+    integrity_warnings: 0,
+  },
+};
+
+/** The same inspection after the officer reviewed and assessed it. */
+export const assessedDetail: Detail = {
+  ...detail,
+  observations: [{ ...detail.observations[0], review_status: "accepted" }],
+  counts: { ...detail.counts, proposed: 0, accepted: 1 },
+  latest_assessment: {
+    id: 3,
+    ruleset_id: "ndrsc_drs_10_2026",
+    created_by: "officer-a",
+    created_at: "2026-12-03T10:20:00+00:00",
+    result: {
+      ruleset_id: "ndrsc_drs_10_2026",
+      ruleset_effective_from: "2026-06-30",
+      building_type: "load_bearing_wall_building",
+      status: "criterion_met",
+      referral: "Final decision rests with the Divisional Valuation Committee (Guideline 10/2026 s5.VIII)",
+      weighted_damage: {
+        building_type: "load_bearing_wall_building",
+        percent: 72,
+        weights: { foundation_and_load_bearing_walls: 70 },
+        component_damage_percent: { foundation_and_load_bearing_walls: 90 },
+        missing_components: [],
+        advisory: true,
+        advisory_note: "interpretation unresolved",
+      },
+      criteria: [
+        {
+          id: "s5_I_overall_damage",
+          section: "5.I",
+          kind: "threshold",
+          status: "criterion_met",
+          explanation: "Weighted damage 72% >= 65%.",
+          advisory: true,
+          advisory_note: "interpretation unresolved",
+        },
+      ],
+    },
   },
 };

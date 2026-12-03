@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ l["report.title"] }} — {{ case.household_ref }} — {{ report_ref }}</title>
+<style>
+{{ font_face_css }}
+:root {
+  --ink: #1d1d1b;
+  --muted: #5f5e57;
+  --line: #b9b5aa;
+  --soft: #ecebe5;
+}
+@page { size: A4; margin: 18mm 16mm 22mm; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  color: var(--ink);
+  background: #fff;
+  font: 11pt/1.5 "Noto Sans Sinhala", "Noto Sans Tamil", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 178mm; margin: 0 auto; padding-bottom: 16mm; }
+header.report-head {
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 4mm;
+  margin-bottom: 6mm;
+}
+h1 { font-size: 16pt; margin: 0 0 2mm; }
+h2 { font-size: 12pt; margin: 0 0 3mm; border-bottom: 1px solid var(--line); padding-bottom: 1mm; }
+h3 { font-size: 11pt; margin: 4mm 0 2mm; }
+h2, h3 { break-after: avoid; }
+section { margin-bottom: 7mm; }
+section > h2 { break-after: avoid; }
+table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { border: 1px solid var(--line); padding: 1.5mm 2mm; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+.muted { color: var(--muted); }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 9pt; word-break: break-all; }
+.referral { border: 2px solid var(--ink); padding: 3mm 4mm; }
+.referral p { margin: 1mm 0; }
+.finding { border-top: 1px solid var(--line); padding-top: 3mm; margin-top: 3mm; break-inside: avoid; }
+.finding p { margin: 0 0 1.5mm; }
+.original { font-style: italic; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 3mm; margin-top: 2mm; }
+figure.thumb { width: 46mm; margin: 0; }
+figure.thumb img { width: 100%; height: auto; border: 1px solid var(--line); display: block; }
+figure.thumb figcaption { font-size: 8pt; color: var(--muted); word-break: break-all; }
+.signoff { break-inside: avoid; }
+.signoff td { height: 13mm; vertical-align: top; }
+section.signoff-section { break-inside: avoid; }
+footer.report-footer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2mm 16mm;
+  border-top: 1px solid var(--line);
+  font-size: 8pt;
+  color: var(--muted);
+  background: #fff;
+  display: flex;
+  justify-content: space-between;
+  gap: 4mm;
+}
+@media print {
+  body { background: #fff; }
+  a { color: inherit; text-decoration: none; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="report-head">
+    <h1>{{ l["report.title"] }}</h1>
+    <p class="muted">
+      {{ l["report.report_id"] }}: <strong>{{ report_ref }}</strong> ·
+      {{ l["report.version"] }}: <strong>{{ version }}</strong> ·
+      {{ l["report.generated_at"] }}: {{ generated_at }}
+    </p>
+  </header>
+
+  <section>
+    <h2>{{ l["case.heading"] }}</h2>
+    <table>
+      <tbody>
+        <tr><th>{{ l["case.household_ref"] }}</th><td>{{ case.household_ref }}</td></tr>
+        <tr><th>{{ l["case.gn_division"] }}</th><td>{{ case.gn_division }}</td></tr>
+        <tr><th>{{ l["case.building_type"] }}</th><td>{{ case.building_type_label }}</td></tr>
+        <tr><th>{{ l["case.inspection_date"] }}</th><td>{{ case.inspection_date }}</td></tr>
+        <tr><th>{{ l["case.reviewers"] }}</th><td>{{ case.reviewers }}</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="referral">
+    <h2>{{ l["referral.heading"] }}</h2>
+    <p><strong>{{ l["referral.text"] }}</strong></p>
+    <p>{{ l["referral.disclaimer"] }}</p>
+  </section>
+
+  <section>
+    <h2>{{ l["method.heading"] }}</h2>
+    <table>
+      <tbody>
+        <tr><th>{{ l["method.ruleset"] }}</th><td>{{ methodology.ruleset_id }} — {{ methodology.title }}</td></tr>
+        <tr><th>{{ l["method.effective_from"] }}</th><td>{{ methodology.effective_from }}</td></tr>
+        <tr><th>{{ l["method.source"] }}</th><td class="mono">{{ methodology.source_url }}</td></tr>
+        <tr><th>{{ l["method.sections"] }}</th><td>{{ methodology.sections|join(", ") }}</td></tr>
+      </tbody>
+    </table>
+    <p class="muted">{{ l["method.advisory"] }}</p>
+  </section>
+
+  <section>
+    <h2>{{ l["findings.heading"] }}</h2>
+    {% if translation_note %}
+    <p class="muted">{{ l["findings.translation_failed"] }} ({{ translation_note }})</p>
+    {% endif %}
+    {% for group in findings %}
+    <h3>{{ group.label }}</h3>
+    {% for finding in group.findings %}
+    <div class="finding">
+      <p>
+        <strong>{{ finding.indicator_label }}</strong>
+        <span class="mono">({{ finding.indicator_code }})</span>
+        — {{ l["findings.visibility"] }}: {{ finding.visibility }} ·
+        {{ l["findings.status"] }}: {{ finding.status }}
+      </p>
+      <p>{{ finding.description }}</p>
+      {% if finding.translated %}
+      <p class="original">{{ finding.description_en }}</p>
+      <p class="muted">{{ l["findings.machine_translation"] }}</p>
+      {% endif %}
+      {% if finding.reviewer %}
+      <p class="muted">{{ l["findings.reviewed_by"] }}: {{ finding.reviewer }}</p>
+      {% endif %}
+      {% if finding.edit_reason %}
+      <p class="muted">{{ l["findings.edit_reason"] }}: {{ finding.edit_reason }}</p>
+      {% endif %}
+      {% if finding.frames %}
+      <div class="thumbs">
+        {% for frame in finding.frames %}
+        <figure class="thumb">
+          {% if frame.image %}
+          <img src="{{ frame.image }}" alt="{{ frame.frame_id }}">
+          {% endif %}
+          <figcaption>
+            {{ l["findings.frame_id"] }}: {{ frame.frame_id }}<br>
+            {{ l["findings.frame_time"] }}: {{ frame.time }} ·
+            {{ l["findings.frame_sha256"] }}: {{ frame.sha256_short }}
+          </figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    {% endfor %}
+    {% if empty_components %}
+    <p class="muted">{{ l["findings.none"] }} {{ empty_components|join(", ") }}</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>{{ l["not_used.heading"] }}</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["findings.explanation"] }}</th>
+          <th>{{ l["not_used.heading"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for group in not_used %}
+        <tr>
+          <td><strong>{{ group.label }}</strong></td>
+          <td>
+            {{ group.count }} ·
+            {% for reason in group.reasons %}{{ reason }}{% if not loop.last %}; {% endif %}{% endfor %}
+            {% if not group.reasons %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>{{ l["criteria.heading"] }}</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["criteria.section"] }}</th>
+          <th>{{ l["criteria.status"] }}</th>
+          <th>{{ l["criteria.explanation"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for criterion in criteria %}
+        <tr>
+          <td>{{ criterion.section }}</td>
+          <td>{{ criterion.status_label }}</td>
+          <td>{{ criterion.explanation }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">
+      {{ l["criteria.weighted"] }}: {{ weighted.percent }} —
+      {{ l["criteria.weighted_advisory"] }}
+    </p>
+  </section>
+
+  <section>
+    <h2>{{ l["measurements.heading"] }}</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["measurements.field"] }}</th>
+          <th>{{ l["measurements.value"] }}</th>
+          <th>{{ l["measurements.unit"] }}</th>
+          <th>{{ l["measurements.entered_by"] }}</th>
+          <th>{{ l["measurements.entered_at"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in measurements %}
+        <tr>
+          <td>{{ row.label }}</td>
+          <td>{{ row.value }}</td>
+          <td>{{ row.unit }}</td>
+          <td>{{ row.entered_by }}</td>
+          <td>{{ row.entered_at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if not measurements %}
+    <p class="muted">{{ l["measurements.not_entered"] }}</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>{{ l["integrity.heading"] }}</h2>
+    {% if integrity.flags %}
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["integrity.check"] }}</th>
+          <th>{{ l["integrity.severity"] }}</th>
+          <th>{{ l["integrity.explanation"] }}</th>
+          <th>{{ l["integrity.status"] }}</th>
+          <th>{{ l["integrity.ack_by"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for flag in integrity.flags %}
+        <tr>
+          <td>
+            {{ flag.label }}
+            {% if flag.component_label %}<br><span class="muted">{{ flag.component_label }}</span>{% endif %}
+          </td>
+          <td>{{ flag.severity }}</td>
+          <td>{{ flag.explanation }}</td>
+          <td>
+            {{ flag.status }}
+            {% if flag.ack_reason %}<br><span class="muted">{{ flag.ack_reason }}</span>{% endif %}
+          </td>
+          <td>{{ flag.ack_by }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">{{ l["integrity.none"] }}</p>
+    {% endif %}
+    <p class="muted">{{ l["integrity.note"] }}</p>
+  </section>
+
+  <section>
+    <h2>{{ l["officer_notes.heading"] }}</h2>
+    {% if officer_notes %}
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["officer_notes.component"] }}</th>
+          <th>{{ l["officer_notes.note"] }}</th>
+          <th>{{ l["officer_notes.by"] }}</th>
+          <th>{{ l["officer_notes.at"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for note in officer_notes %}
+        <tr>
+          <td>{{ note.label }}</td>
+          <td>
+            {{ note.text }}
+            {% if note.machine %}<br><span class="muted">{{ note.machine_label }}</span>{% endif %}
+          </td>
+          <td>{{ note.by }}</td>
+          <td>{{ note.at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">{{ l["officer_notes.none"] }}</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>{{ l["notes.heading"] }}</h2>
+    <p><strong>Q5</strong> — {{ l["notes.q5"] }}</p>
+    <p><strong>Q7</strong> — {{ l["notes.q7"] }}</p>
+  </section>
+
+  <section class="signoff-section">
+    <h2>{{ l["signoff.heading"] }}</h2>
+    <table class="signoff">
+      <tbody>
+        <tr>
+          <th>{{ l["signoff.prepared_by"] }}</th>
+          <td>{{ l["signoff.name"] }} / {{ l["signoff.signature"] }} / {{ l["signoff.date"] }}</td>
+        </tr>
+        <tr>
+          <th>{{ l["signoff.technical_officer"] }}</th>
+          <td>{{ l["signoff.name"] }} / {{ l["signoff.signature"] }} / {{ l["signoff.date"] }}</td>
+        </tr>
+        <tr>
+          <th>{{ l["signoff.committee"] }}</th>
+          <td>{{ l["signoff.name"] }} / {{ l["signoff.signature"] }} / {{ l["signoff.date"] }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<footer class="report-footer">
+  <span>{{ l["report.report_id"] }} {{ report_ref }} · {{ l["report.version"] }} {{ version }}</span>
+  <span class="mono">{{ l["report.hash"] }}: {{ html_sha256 }}</span>
+</footer>
+</body>
+</html>

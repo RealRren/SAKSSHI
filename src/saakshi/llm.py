@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from . import SaakshiError, load_yaml
 
 DEFAULT_CONFIG_PATH = "config/models.yaml"
-MODEL_KEYS = ("extraction", "comparison", "voice")
+MODEL_KEYS = ("extraction", "comparison", "voice", "translation")
 
 
 class LLMError(SaakshiError):
@@ -99,6 +99,8 @@ class GeminiClient:
             raise LLMError("google-genai is not installed: pip install -e .") from exc
         self._types = __import__("google.genai.types", fromlist=["types"])
         self._client = genai.Client(api_key=key)
+        # Last call's token usage, when the SDK reports it (SPEC-007).
+        self.last_usage: dict[str, int] | None = None
 
     def generate_structured(
         self, parts: Sequence[Part], schema: type[TModel], model: str
@@ -122,6 +124,7 @@ class GeminiClient:
         except Exception as exc:
             raise LLMError(f"Gemini call failed (model={model}): {exc}") from exc
 
+        self.last_usage = self._usage(response)
         raw_text = getattr(response, "text", None) or ""
         parsed = getattr(response, "parsed", None)
         if isinstance(parsed, schema):
@@ -136,6 +139,21 @@ class GeminiClient:
                 f"Gemini response did not match {schema.__name__} (model={model}): {exc}"
             ) from exc
         raise LLMError(f"Gemini returned no parsable content for {schema.__name__} (model={model})")
+
+    @staticmethod
+    def _usage(response: Any) -> dict[str, int] | None:
+        """Token counts when the SDK provides them; None otherwise."""
+        meta = getattr(response, "usage_metadata", None)
+        if meta is None:
+            return None
+        counts = {
+            "prompt_tokens": int(getattr(meta, "prompt_token_count", 0) or 0),
+            "output_tokens": int(getattr(meta, "candidates_token_count", 0) or 0),
+            "total_tokens": int(getattr(meta, "total_token_count", 0) or 0),
+        }
+        if not any(counts.values()):
+            return None
+        return counts
 
 
 FRAME_LABEL_RE = re.compile(r"^FRAME (\S+) t=")
@@ -156,13 +174,52 @@ class CannedClient:
     def generate_structured(
         self, parts: Sequence[Part], schema: type[TModel], model: str
     ) -> tuple[str, TModel]:
-        from .schemas import ExtractionResponse, Observation, RecheckResult
+        from .schemas import (
+            ExtractionResponse,
+            Observation,
+            RecheckResult,
+            TranslationItem,
+            TranslationResponse,
+            VoiceNoteResult,
+        )
 
         self.calls.append({"parts": list(parts), "schema": schema, "model": model})
         if schema is RecheckResult:
             result = RecheckResult(
                 supported="yes",
                 reason="CANNED RESPONSE: the cited frame appears to show the described damage.",
+            )
+            return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
+
+        if schema is TranslationResponse:
+            lines = [
+                line
+                for part in parts
+                if isinstance(part, TextPart)
+                for line in part.text.splitlines()
+                if line.strip()
+            ]
+            target = "TA" if "Tamil" in " ".join(lines) else "SI"
+            # The prompt numbers each input line; canned output keeps that numbering.
+            numbered = [line for line in lines if line[0].isdigit() and ". " in line]
+            result = TranslationResponse(
+                items=[
+                    TranslationItem(
+                        index=int(line.split(".", 1)[0]),
+                        text=f"CANNED {target}: {line.split('. ', 1)[1]}",
+                    )
+                    for line in numbered
+                ]
+            )
+            return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
+
+        if schema is VoiceNoteResult:
+            result = VoiceNoteResult(
+                detected_language="si",
+                transcript_original=None,
+                english_summary="CANNED: the speaker reports cracking on the wall.",
+                key_terms=["cracks"],
+                intelligible=True,
             )
             return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
 

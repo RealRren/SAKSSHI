@@ -3,8 +3,11 @@ import type {
   Detail,
   Health,
   Inspection,
+  IntegrityFlag,
   ObservationPayload,
+  Note,
   ObservationRow,
+  ReportVersion,
   Ruleset,
 } from "./types";
 
@@ -161,18 +164,83 @@ export const api = {
       `/inspections/${encodeURIComponent(id)}/assess`,
       json({}),
     ),
+
+  listReports: (id: string) =>
+    request<ReportVersion[]>(`/inspections/${encodeURIComponent(id)}/reports`),
+
+  createReport: (id: string, lang: "si" | "ta" | "en") =>
+    request<ReportVersion>(`/inspections/${encodeURIComponent(id)}/reports`, json({ lang })),
+
+  addTypedNote: (id: string, component: string, text: string, lang: string) => {
+    const form = new FormData();
+    form.append("kind", "typed");
+    form.append("text", text);
+    form.append("lang", lang);
+    return request<{ note: Note; processed: boolean }>(
+      `/inspections/${encodeURIComponent(id)}/components/${encodeURIComponent(component)}/notes`,
+      { method: "POST", body: form },
+    );
+  },
+
+  addVoiceNote: (id: string, component: string, audio: Blob, lang: string) => {
+    const form = new FormData();
+    form.append("kind", "voice");
+    form.append("lang", lang);
+    form.append("file", audio, `note.${audio.type.includes("ogg") ? "ogg" : "webm"}`);
+    return request<{ note: Note; processed: boolean }>(
+      `/inspections/${encodeURIComponent(id)}/components/${encodeURIComponent(component)}/notes`,
+      { method: "POST", body: form },
+    );
+  },
+
+  fetchNoteAudio: async (noteId: number): Promise<Blob> => {
+    const headers = new Headers();
+    const reviewer = getStoredReviewer();
+    if (reviewer) headers.set("X-Reviewer", reviewer);
+    const response = await fetch(`${API_PREFIX}/notes/${noteId}/audio`, { headers });
+    if (!response.ok) {
+      throw new ApiError(response.status, null, `Note ${noteId} audio could not be loaded.`);
+    }
+    return response.blob();
+  },
+
+  reportUrl: (reportId: number) => `${API_PREFIX}/reports/${reportId}`,
+
+  listIntegrity: (id: string) =>
+    request<{ inspection_id: string; flags: IntegrityFlag[] }>(
+      `/inspections/${encodeURIComponent(id)}/integrity`,
+    ),
+
+  rerunIntegrity: (id: string) =>
+    request<{ inspection_id: string; flags: IntegrityFlag[] }>(
+      `/inspections/${encodeURIComponent(id)}/integrity`,
+      json({}),
+    ),
+
+  acknowledgeIntegrityFlag: (flagId: number, reason: string) =>
+    request<IntegrityFlag>(`/integrity-flags/${flagId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ reason }),
+    }),
 };
 
-/** Frame images need the reviewer header too, so they cannot be plain <img> URLs. */
-export function frameUrl(frameId: string): string {
-  return `${API_PREFIX}/frames/${encodeURIComponent(frameId)}`;
+/**
+ * Frame images need the reviewer header too, so they cannot be plain <img> URLs.
+ * `thumb` asks for the downscaled copy, which does not count as a view (D9).
+ */
+export function frameUrl(frameId: string, thumb = false): string {
+  const suffix = thumb ? "?thumb=1" : "";
+  return `${API_PREFIX}/frames/${encodeURIComponent(frameId)}${suffix}`;
 }
 
-export async function fetchFrameBlob(frameId: string): Promise<Blob> {
+export async function fetchFrameBlob(
+  frameId: string,
+  options: { thumb?: boolean } = {},
+): Promise<Blob> {
   const headers = new Headers();
   const reviewer = getStoredReviewer();
   if (reviewer) headers.set("X-Reviewer", reviewer);
-  const response = await fetch(frameUrl(frameId), { headers });
+  const response = await fetch(frameUrl(frameId, options.thumb ?? true), { headers });
   if (!response.ok) {
     throw new ApiError(response.status, null, `Frame ${frameId} could not be loaded.`);
   }

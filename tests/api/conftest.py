@@ -8,7 +8,7 @@ from typing import Any, Callable, Sequence
 import pytest
 from fastapi.testclient import TestClient
 
-from saakshi.api.deps import get_llm_client
+from saakshi.api.deps import get_llm_client, get_optional_llm_client
 from saakshi.api.main import create_app
 from saakshi.llm import FakeClient
 
@@ -33,6 +33,7 @@ def install_fake(app) -> Callable[[Sequence[Any]], FakeClient]:
     def _install(responses: Sequence[Any]) -> FakeClient:
         fake = FakeClient(responses)
         app.dependency_overrides[get_llm_client] = lambda: fake
+        app.dependency_overrides[get_optional_llm_client] = lambda: fake
         return fake
 
     yield _install

@@ -59,6 +59,20 @@ CREATE TABLE IF NOT EXISTS observations (
     prompt_sha256 TEXT
 );
 
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id TEXT NOT NULL REFERENCES inspections(id),
+    component TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT,
+    lang TEXT,
+    audio_path TEXT,
+    audio_sha256 TEXT,
+    summary_json TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rejected_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     inspection_id TEXT NOT NULL REFERENCES inspections(id),
@@ -84,6 +98,34 @@ CREATE TABLE IF NOT EXISTS assessments (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id TEXT NOT NULL REFERENCES inspections(id),
+    report_ref TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    lang TEXT NOT NULL,
+    assessment_id INTEGER NOT NULL REFERENCES assessments(id),
+    html_sha256 TEXT NOT NULL,
+    html TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(inspection_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS integrity_flags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id TEXT NOT NULL REFERENCES inspections(id),
+    code TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    component TEXT,
+    evidence_json TEXT NOT NULL,
+    explanation TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    ack_by TEXT,
+    ack_reason TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     inspection_id TEXT NOT NULL,
@@ -100,10 +142,16 @@ CREATE INDEX IF NOT EXISTS idx_frames_clip ON frames(clip_id);
 CREATE INDEX IF NOT EXISTS idx_observations_inspection ON observations(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_rejected_inspection ON rejected_observations(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_assessments_inspection ON assessments(inspection_id);
+CREATE INDEX IF NOT EXISTS idx_reports_inspection ON reports(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_events_inspection ON events(inspection_id);
+CREATE INDEX IF NOT EXISTS idx_notes_inspection ON notes(inspection_id, component);
+CREATE INDEX IF NOT EXISTS idx_integrity_inspection ON integrity_flags(inspection_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_integrity_unique
+    ON integrity_flags(inspection_id, code, evidence_json);
 """
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 4
+NOTE_KINDS: tuple[str, ...] = ("typed", "voice")
 
 # Review statuses an observation can hold (docs/03_MVP_SPEC.md section 3).
 REVIEW_STATUSES: tuple[str, ...] = (
@@ -116,6 +164,8 @@ REVIEW_STATUSES: tuple[str, ...] = (
     "superseded",
 )
 PENDING_REVIEW_STATUSES: tuple[str, ...] = ("proposed", "unverified")
+INTEGRITY_STATUSES: tuple[str, ...] = ("open", "acknowledged")
+INTEGRITY_SEVERITIES: tuple[str, ...] = ("info", "warning")
 SUPERSEDED_REASON = "superseded_by_reextraction"
 
 
@@ -452,6 +502,76 @@ class Store:
             )
         return int(cursor.lastrowid)
 
+    # --- officer notes (typed and voice) -------------------------------
+    def add_note(
+        self,
+        *,
+        inspection_id: str,
+        component: str,
+        kind: str,
+        text: str | None = None,
+        lang: str | None = None,
+        audio_path: str | None = None,
+        audio_sha256: str | None = None,
+        summary: dict[str, Any] | None = None,
+        created_by: str,
+    ) -> int:
+        """Every save inserts a row: edits keep the previous note for the audit."""
+        if kind not in NOTE_KINDS:
+            raise ValueError(f"unknown note kind {kind!r}")
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO notes"
+                " (inspection_id, component, kind, text, lang, audio_path,"
+                "  audio_sha256, summary_json, created_by, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    inspection_id,
+                    component,
+                    kind,
+                    text,
+                    lang,
+                    audio_path,
+                    audio_sha256,
+                    _dumps(summary),
+                    created_by,
+                    utcnow(),
+                ),
+            )
+        return int(cursor.lastrowid)
+
+    def notes(self, inspection_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM notes WHERE inspection_id = ? ORDER BY id",
+            (inspection_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def note(self, note_id: int) -> dict[str, Any] | None:
+        return _row(
+            self._conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        )
+
+    def latest_note(self, inspection_id: str, component: str) -> dict[str, Any] | None:
+        """The newest note for a component is the one that counts."""
+        return _row(
+            self._conn.execute(
+                "SELECT * FROM notes WHERE inspection_id = ? AND component = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (inspection_id, component),
+            ).fetchone()
+        )
+
+    def latest_notes(self, inspection_id: str) -> list[dict[str, Any]]:
+        """Newest note per component, in component order, for the report."""
+        rows = self._conn.execute(
+            "SELECT * FROM notes WHERE inspection_id = ? AND id IN ("
+            "  SELECT MAX(id) FROM notes WHERE inspection_id = ? GROUP BY component"
+            ") ORDER BY component",
+            (inspection_id, inspection_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     def rejected(self, inspection_id: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(
             "SELECT * FROM rejected_observations WHERE inspection_id = ? ORDER BY id",
@@ -514,6 +634,62 @@ class Store:
         record["result"] = json.loads(record["result_json"])
         return record
 
+    # --- evidence reports ----------------------------------------------
+    def next_report_version(self, inspection_id: str) -> int:
+        row = self._conn.execute(
+            "SELECT COALESCE(MAX(version), 0) AS v FROM reports WHERE inspection_id = ?",
+            (inspection_id,),
+        ).fetchone()
+        return int(row["v"]) + 1 if row else 1
+
+    def add_report(
+        self,
+        *,
+        inspection_id: str,
+        report_ref: str,
+        version: int,
+        lang: str,
+        assessment_id: int,
+        html: str,
+        html_sha256: str,
+        created_by: str,
+    ) -> int:
+        """Reports are immutable: a regeneration always inserts a new version."""
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO reports"
+                " (inspection_id, report_ref, version, lang, assessment_id,"
+                "  html_sha256, html, created_by, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    inspection_id,
+                    report_ref,
+                    version,
+                    lang,
+                    assessment_id,
+                    html_sha256,
+                    html,
+                    created_by,
+                    utcnow(),
+                ),
+            )
+        return int(cursor.lastrowid)
+
+    def report(self, report_id: int) -> dict[str, Any] | None:
+        return _row(
+            self._conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+        )
+
+    def reports(self, inspection_id: str) -> list[dict[str, Any]]:
+        """Version list without the stored HTML, newest first."""
+        rows = self._conn.execute(
+            "SELECT id, inspection_id, report_ref, version, lang, assessment_id,"
+            " html_sha256, created_by, created_at FROM reports"
+            " WHERE inspection_id = ? ORDER BY version DESC",
+            (inspection_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     # --- audit log -----------------------------------------------------
     def add_event(
         self,
@@ -560,6 +736,86 @@ class Store:
         viewed = self.viewed_frame_ids(inspection_id, reviewer)
         return [frame_id for frame_id in frame_ids if frame_id not in viewed]
 
+    # --- integrity flags ------------------------------------------------
+    def add_integrity_flag(
+        self,
+        *,
+        inspection_id: str,
+        code: str,
+        severity: str,
+        component: str | None,
+        evidence: dict[str, Any],
+        explanation: str,
+    ) -> int:
+        if severity not in INTEGRITY_SEVERITIES:
+            raise ValueError(f"unknown integrity severity {severity!r}")
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO integrity_flags"
+                " (inspection_id, code, severity, component, evidence_json, explanation,"
+                "  status, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'open', ?)",
+                (
+                    inspection_id,
+                    code,
+                    severity,
+                    component,
+                    _dumps(evidence) or "{}",
+                    explanation,
+                    utcnow(),
+                ),
+            )
+        return int(cursor.lastrowid)
+
+    def integrity_flags(self, inspection_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM integrity_flags WHERE inspection_id = ?"
+            " ORDER BY CASE severity WHEN 'warning' THEN 0 ELSE 1 END, id",
+            (inspection_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def integrity_flag(self, flag_id: int) -> dict[str, Any] | None:
+        return _row(
+            self._conn.execute(
+                "SELECT * FROM integrity_flags WHERE id = ?", (flag_id,)
+            ).fetchone()
+        )
+
+    def delete_open_integrity_flags(self, inspection_id: str) -> int:
+        with self._conn:
+            cursor = self._conn.execute(
+                "DELETE FROM integrity_flags WHERE inspection_id = ? AND status = 'open'",
+                (inspection_id,),
+            )
+        return int(cursor.rowcount)
+
+    def acknowledge_integrity_flag(
+        self, flag_id: int, *, reviewer: str, reason: str
+    ) -> None:
+        with self._conn:
+            self._conn.execute(
+                "UPDATE integrity_flags SET status = 'acknowledged', ack_by = ?,"
+                " ack_reason = ? WHERE id = ?",
+                (reviewer, reason, flag_id),
+            )
+
+    def all_active_clips(self) -> list[dict[str, Any]]:
+        """Every active clip of every inspection (used by the integrity checks)."""
+        rows = self._conn.execute(
+            "SELECT * FROM clips WHERE active = 1 ORDER BY inspection_id, id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def all_frames(self) -> list[dict[str, Any]]:
+        """Every frame row with its clip's inspection and component."""
+        rows = self._conn.execute(
+            "SELECT f.*, c.inspection_id AS inspection_id, c.component AS component"
+            " FROM frames f JOIN clips c ON c.id = f.clip_id"
+            " WHERE c.active = 1 ORDER BY f.frame_id"
+        ).fetchall()
+        return [dict(row) for row in rows]
+
     # --- dashboard counts ----------------------------------------------
     def counts(self, inspection_id: str) -> dict[str, int]:
         observations = self.observations(inspection_id)
@@ -568,6 +824,11 @@ class Store:
             counts[observation["review_status"]] = counts.get(observation["review_status"], 0) + 1
         rejected = self._conn.execute(
             "SELECT COUNT(*) AS n FROM rejected_observations WHERE inspection_id = ?",
+            (inspection_id,),
+        ).fetchone()
+        warnings = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM integrity_flags WHERE inspection_id = ?"
+            " AND status = 'open' AND severity = 'warning'",
             (inspection_id,),
         ).fetchone()
         return {
@@ -580,4 +841,5 @@ class Store:
             "rejected": counts.get("rejected", 0),
             "superseded": counts.get("superseded", 0),
             "flagged": int(rejected["n"]) if rejected else 0,
+            "integrity_warnings": int(warnings["n"]) if warnings else 0,
         }

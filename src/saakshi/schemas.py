@@ -104,3 +104,26 @@ class VideoTimestampsResponse(BaseModel):
 class RejectedObservation(BaseModel):
     observation: Observation
     reason: str
+
+
+class TranslationItem(BaseModel):
+    """One translated line (`text`) for one numbered English input line (D10)."""
+
+    index: int = Field(ge=1)
+    text: str = Field(min_length=1)
+
+
+class TranslationResponse(BaseModel):
+    """Gemini output for the batched description translation of one report."""
+
+    items: list[TranslationItem] = Field(default_factory=list)
+
+
+class VoiceNoteResult(BaseModel):
+    """SPEC-009 voice note: what was said, in which language, and whether it was clear."""
+
+    detected_language: str
+    transcript_original: str | None = None
+    english_summary: str = ""
+    key_terms: list[str] = Field(default_factory=list)
+    intelligible: bool = True
