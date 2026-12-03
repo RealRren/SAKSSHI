@@ -13,6 +13,7 @@ from .extract import EXTRACT_PROMPT_FILE, ExtractionRun, run_extraction
 from .frames import Frame, extract_frames, file_sha256
 from .grounding import RECHECK_PROMPT_FILE, recheck
 from .llm import FilePart, GeminiClient, TextPart, load_models, mime_for
+from .rules import AssessmentInput, evaluate, load_ruleset
 from .schemas import COMPONENTS, VoiceResult, VideoTimestampsResponse
 from .trace import Tracer
 
@@ -156,6 +157,23 @@ def cmd_video_timestamps(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rules(args: argparse.Namespace) -> int:
+    ruleset = load_ruleset(args.ruleset)
+    rules_input = Path(args.input)
+    if not rules_input.is_file():
+        raise SaakshiError(f"assessment input not found: {rules_input}")
+    payload = json.loads(rules_input.read_text(encoding="utf-8"))
+    assessment = AssessmentInput.model_validate(payload)
+    result = evaluate(ruleset, assessment)
+    text = json.dumps(result.model_dump(mode="json"), indent=2, ensure_ascii=False)
+    try:  # explanations use "→"; a cp1252 console cannot print that
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+    print(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="saakshi",
@@ -196,6 +214,18 @@ def build_parser() -> argparse.ArgumentParser:
     video.add_argument("--clip", required=True)
     video.add_argument("--inspection", required=True)
     video.set_defaults(func=cmd_video_timestamps)
+
+    rules = sub.add_parser(
+        "rules",
+        help="evaluate an officer-confirmed assessment against the rules YAML (no LLM)",
+    )
+    rules.add_argument("--input", required=True, help="assessment JSON (AssessmentInput)")
+    rules.add_argument(
+        "--ruleset",
+        default=None,
+        help="ruleset YAML (default: config/rules/ndrsc_drs_10_2026.yaml)",
+    )
+    rules.set_defaults(func=cmd_rules)
 
     return parser
 

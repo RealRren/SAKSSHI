@@ -89,8 +89,8 @@ class GeminiClient:
         key = api_key or os.environ.get("GEMINI_API_KEY")
         if not key or not key.strip():
             raise MissingApiKeyError(
-                "GEMINI_API_KEY is not set. Put it in .env or the environment "
-                "(see README, 'Spike harness'); never commit it."
+                "GEMINI_API_KEY is not set. Set the GEMINI_API_KEY environment "
+                "variable (see README, 'Spike harness'); never commit it."
             )
         try:
             from google import genai

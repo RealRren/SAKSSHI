@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMANDS = ("frames", "extract", "recheck", "voice", "video-timestamps")
+COMMANDS = ("frames", "extract", "recheck", "voice", "video-timestamps", "rules")
 
 
 def run_cli(*args: str, cwd: Path = ROOT, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:

@@ -1,0 +1,19 @@
+{
+  "building_type": "load_bearing_wall_building",
+  "component_damage_percent": {
+    "foundation_and_load_bearing_walls": 30
+  },
+  "foundation_affected_percent_of_length": null,
+  "wall_tilt_mm": null,
+  "load_capacity_reduction_percent": null,
+  "out_of_plumb_ratio": null,
+  "rcc_crack_width_mm": null,
+  "level_or_settlement_ratio": null,
+  "structural_connection_failure": null,
+  "continuous_cracking_observed": null,
+  "nbro_landslide_recommendation": null,
+  "nbro_unsuitable_certificate": null,
+  "permanent_foundation_min_450mm": null,
+  "wall_material": null,
+  "roof_material": null
+}
