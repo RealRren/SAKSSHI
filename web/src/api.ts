@@ -5,6 +5,7 @@ import type {
   Inspection,
   ObservationPayload,
   ObservationRow,
+  ReportVersion,
   Ruleset,
 } from "./types";
 
@@ -161,18 +162,33 @@ export const api = {
       `/inspections/${encodeURIComponent(id)}/assess`,
       json({}),
     ),
+
+  listReports: (id: string) =>
+    request<ReportVersion[]>(`/inspections/${encodeURIComponent(id)}/reports`),
+
+  createReport: (id: string, lang: "si" | "en") =>
+    request<ReportVersion>(`/inspections/${encodeURIComponent(id)}/reports`, json({ lang })),
+
+  reportUrl: (reportId: number) => `${API_PREFIX}/reports/${reportId}`,
 };
 
-/** Frame images need the reviewer header too, so they cannot be plain <img> URLs. */
-export function frameUrl(frameId: string): string {
-  return `${API_PREFIX}/frames/${encodeURIComponent(frameId)}`;
+/**
+ * Frame images need the reviewer header too, so they cannot be plain <img> URLs.
+ * `thumb` asks for the downscaled copy, which does not count as a view (D9).
+ */
+export function frameUrl(frameId: string, thumb = false): string {
+  const suffix = thumb ? "?thumb=1" : "";
+  return `${API_PREFIX}/frames/${encodeURIComponent(frameId)}${suffix}`;
 }
 
-export async function fetchFrameBlob(frameId: string): Promise<Blob> {
+export async function fetchFrameBlob(
+  frameId: string,
+  options: { thumb?: boolean } = {},
+): Promise<Blob> {
   const headers = new Headers();
   const reviewer = getStoredReviewer();
   if (reviewer) headers.set("X-Reviewer", reviewer);
-  const response = await fetch(frameUrl(frameId), { headers });
+  const response = await fetch(frameUrl(frameId, options.thumb ?? true), { headers });
   if (!response.ok) {
     throw new ApiError(response.status, null, `Frame ${frameId} could not be loaded.`);
   }

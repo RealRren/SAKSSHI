@@ -62,6 +62,14 @@ def require_reviewer(
     return reviewer
 
 
+def get_optional_llm_client() -> LLMClient | None:
+    """The model client, or None when unavailable: a report must never block on it."""
+    try:
+        return get_llm_client()
+    except HTTPException:
+        return None
+
+
 def get_llm_client() -> LLMClient:
     """The real model client only when GEMINI_API_KEY is set; tests override this."""
     if fake_llm_enabled():

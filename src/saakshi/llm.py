@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from . import SaakshiError, load_yaml
 
 DEFAULT_CONFIG_PATH = "config/models.yaml"
-MODEL_KEYS = ("extraction", "comparison", "voice")
+MODEL_KEYS = ("extraction", "comparison", "voice", "translation")
 
 
 class LLMError(SaakshiError):
@@ -156,13 +156,40 @@ class CannedClient:
     def generate_structured(
         self, parts: Sequence[Part], schema: type[TModel], model: str
     ) -> tuple[str, TModel]:
-        from .schemas import ExtractionResponse, Observation, RecheckResult
+        from .schemas import (
+            ExtractionResponse,
+            Observation,
+            RecheckResult,
+            TranslationItem,
+            TranslationResponse,
+        )
 
         self.calls.append({"parts": list(parts), "schema": schema, "model": model})
         if schema is RecheckResult:
             result = RecheckResult(
                 supported="yes",
                 reason="CANNED RESPONSE: the cited frame appears to show the described damage.",
+            )
+            return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
+
+        if schema is TranslationResponse:
+            lines = [
+                line
+                for part in parts
+                if isinstance(part, TextPart)
+                for line in part.text.splitlines()
+                if line.strip()
+            ]
+            # The prompt numbers each input line; canned output keeps that numbering.
+            numbered = [line for line in lines if line[0].isdigit() and ". " in line]
+            result = TranslationResponse(
+                items=[
+                    TranslationItem(
+                        index=int(line.split(".", 1)[0]),
+                        sinhala=f"CANNED SI: {line.split('. ', 1)[1]}",
+                    )
+                    for line in numbered
+                ]
             )
             return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
 
