@@ -13,8 +13,7 @@ Next update due: after the Day-1 spike (3 Dec)
 - SPEC-001 spike harness: **PASS (PR #1)**, merge it. Not yet run against the live API.
 - SPEC-001 to SPEC-004 merged (harness, rules, backend, web app).
 - SPEC-005 evidence report: **PASS (PR #5)**, to merge.
-- SPEC-005 to 008: **PASS**, awaiting merge (#5, #6, #7, #8 in order).
-- **SPEC-009 Tamil + officer notes issued** (at the lead's request). Still blocked on data: no live Gemini run and no labelled clips yet. Still missing: a real Gemini run on real clips (lead). Day-1 spike (lead) still pending; credit ends 3 Dec 22:13.
+- SPEC-005 to 009: **PASS**, awaiting merge (#5→#9 in order). Still blocked on data: no live Gemini run and no labelled clips yet. Still missing: a real Gemini run on real clips (lead). Day-1 spike (lead) still pending; credit ends 3 Dec 22:13.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -60,6 +59,7 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-03 — Claude: reviewed #9 (PASS).
 - 2026-12-03 — Claude: wrote SPEC-009.
 - 2026-12-03 — Claude: reviewed #8 (PASS). Paused feature specs pending real data.
 - 2026-12-03 — Claude: reviewed #7 (PASS); wrote SPEC-008.
