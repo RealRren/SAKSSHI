@@ -54,6 +54,8 @@ class ClipLabels(BaseModel):
     building_type: str
     annotator: str = Field(min_length=1)
     fps: float = Field(gt=0)
+    # SPEC-009: the officer note that extract_v2 would receive, when one exists.
+    note: str | None = None
     items: list[LabelItem] = Field(default_factory=list)
 
     @model_validator(mode="after")

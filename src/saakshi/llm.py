@@ -180,6 +180,7 @@ class CannedClient:
             RecheckResult,
             TranslationItem,
             TranslationResponse,
+            VoiceNoteResult,
         )
 
         self.calls.append({"parts": list(parts), "schema": schema, "model": model})
@@ -198,16 +199,27 @@ class CannedClient:
                 for line in part.text.splitlines()
                 if line.strip()
             ]
+            target = "TA" if "Tamil" in " ".join(lines) else "SI"
             # The prompt numbers each input line; canned output keeps that numbering.
             numbered = [line for line in lines if line[0].isdigit() and ". " in line]
             result = TranslationResponse(
                 items=[
                     TranslationItem(
                         index=int(line.split(".", 1)[0]),
-                        sinhala=f"CANNED SI: {line.split('. ', 1)[1]}",
+                        text=f"CANNED {target}: {line.split('. ', 1)[1]}",
                     )
                     for line in numbered
                 ]
+            )
+            return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
+
+        if schema is VoiceNoteResult:
+            result = VoiceNoteResult(
+                detected_language="si",
+                transcript_original=None,
+                english_summary="CANNED: the speaker reports cracking on the wall.",
+                key_terms=["cracks"],
+                intelligible=True,
             )
             return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
 

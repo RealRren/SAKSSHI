@@ -233,9 +233,9 @@ def test_si_report_uses_sinhala_labels_and_english_originals(
         [
             TranslationResponse(
                 items=[
-                    TranslationItem(index=1, sinhala="දෙවන A: බිත්තියේ ඉරිතැලීම."),
-                    TranslationItem(index=2, sinhala="දෙවන B: පළල් ඉරිතැලීම."),
-                    TranslationItem(index=3, sinhala="නිලධාරියා එක් කළ ඉරිතැලීම."),
+                    TranslationItem(index=1, text="දෙවන A: බිත්තියේ ඉරිතැලීම."),
+                    TranslationItem(index=2, text="දෙවන B: පළල් ඉරිතැලීම."),
+                    TranslationItem(index=3, text="නිලධාරියා එක් කළ ඉරිතැලීම."),
                 ]
             )
         ]
@@ -310,8 +310,9 @@ def test_report_listing_and_validation(client: TestClient) -> None:
     assert client.get("/inspections/missing/reports").status_code == 404
 
     inspection_id = create_inspection(client)["id"]
+    # SPEC-009: ta is a report language now; fr is still rejected.
     bad = client.post(
-        f"/inspections/{inspection_id}/reports", json={"lang": "ta"}, headers=HEADERS
+        f"/inspections/{inspection_id}/reports", json={"lang": "fr"}, headers=HEADERS
     )
     assert bad.status_code == 422
 

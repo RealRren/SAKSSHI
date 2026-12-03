@@ -103,7 +103,8 @@ export function DashboardScreen({ lang, ruleset, onOpen }: Props) {
               ) : null}
             </div>
             <p className="hint">
-              {inspection.gn_division} · {label(lang, "field", inspection.building_type)} ·{" "}
+              {inspection.gn_division} ·{" "}
+              {label(lang, "building_type", inspection.building_type)} ·{" "}
               {inspection.id}
             </p>
             {inspection.counts ? (
@@ -158,7 +159,7 @@ export function DashboardScreen({ lang, ruleset, onOpen }: Props) {
             >
               {buildingTypes.map((value) => (
                 <option key={value} value={value}>
-                  {label(lang, "field", value)}
+                  {label(lang, "building_type", value)}
                 </option>
               ))}
             </select>
@@ -170,9 +171,9 @@ export function DashboardScreen({ lang, ruleset, onOpen }: Props) {
               value={form.language}
               onChange={(event) => setForm({ ...form, language: event.target.value })}
             >
-              <option value="si">Sinhala</option>
-              <option value="ta">Tamil</option>
-              <option value="en">English</option>
+              <option value="si">{t("lang.si")}</option>
+              <option value="ta">{t("lang.ta")}</option>
+              <option value="en">{t("lang.en")}</option>
             </select>
           </label>
           {formError ? (

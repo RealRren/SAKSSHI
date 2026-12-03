@@ -25,7 +25,11 @@ export function ResultScreen({ inspectionId, lang }: Props) {
       .then((fresh) => {
         if (cancelled) return;
         setDetail(fresh);
-        setReportLang(fresh.inspection.language === "si" ? "si" : "en");
+        setReportLang(
+          fresh.inspection.language === "si" || fresh.inspection.language === "ta"
+            ? fresh.inspection.language
+            : "en",
+        );
       })
       .catch((caught) => {
         if (!cancelled) setError(caught instanceof Error ? caught.message : t("common.error"));
@@ -169,6 +173,7 @@ export function ResultScreen({ inspectionId, lang }: Props) {
               onChange={(event) => setReportLang(event.target.value as Lang)}
             >
               <option value="si">{t("lang.si")}</option>
+              <option value="ta">{t("lang.ta")}</option>
               <option value="en">{t("lang.en")}</option>
             </select>
           </label>

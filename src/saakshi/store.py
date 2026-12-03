@@ -59,6 +59,20 @@ CREATE TABLE IF NOT EXISTS observations (
     prompt_sha256 TEXT
 );
 
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    inspection_id TEXT NOT NULL REFERENCES inspections(id),
+    component TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT,
+    lang TEXT,
+    audio_path TEXT,
+    audio_sha256 TEXT,
+    summary_json TEXT,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS rejected_observations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     inspection_id TEXT NOT NULL REFERENCES inspections(id),
@@ -130,12 +144,14 @@ CREATE INDEX IF NOT EXISTS idx_rejected_inspection ON rejected_observations(insp
 CREATE INDEX IF NOT EXISTS idx_assessments_inspection ON assessments(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_reports_inspection ON reports(inspection_id);
 CREATE INDEX IF NOT EXISTS idx_events_inspection ON events(inspection_id);
+CREATE INDEX IF NOT EXISTS idx_notes_inspection ON notes(inspection_id, component);
 CREATE INDEX IF NOT EXISTS idx_integrity_inspection ON integrity_flags(inspection_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_integrity_unique
     ON integrity_flags(inspection_id, code, evidence_json);
 """
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+NOTE_KINDS: tuple[str, ...] = ("typed", "voice")
 
 # Review statuses an observation can hold (docs/03_MVP_SPEC.md section 3).
 REVIEW_STATUSES: tuple[str, ...] = (
@@ -485,6 +501,76 @@ class Store:
                 (inspection_id, component, _dumps(payload) or "{}", reason, utcnow()),
             )
         return int(cursor.lastrowid)
+
+    # --- officer notes (typed and voice) -------------------------------
+    def add_note(
+        self,
+        *,
+        inspection_id: str,
+        component: str,
+        kind: str,
+        text: str | None = None,
+        lang: str | None = None,
+        audio_path: str | None = None,
+        audio_sha256: str | None = None,
+        summary: dict[str, Any] | None = None,
+        created_by: str,
+    ) -> int:
+        """Every save inserts a row: edits keep the previous note for the audit."""
+        if kind not in NOTE_KINDS:
+            raise ValueError(f"unknown note kind {kind!r}")
+        with self._conn:
+            cursor = self._conn.execute(
+                "INSERT INTO notes"
+                " (inspection_id, component, kind, text, lang, audio_path,"
+                "  audio_sha256, summary_json, created_by, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    inspection_id,
+                    component,
+                    kind,
+                    text,
+                    lang,
+                    audio_path,
+                    audio_sha256,
+                    _dumps(summary),
+                    created_by,
+                    utcnow(),
+                ),
+            )
+        return int(cursor.lastrowid)
+
+    def notes(self, inspection_id: str) -> list[dict[str, Any]]:
+        rows = self._conn.execute(
+            "SELECT * FROM notes WHERE inspection_id = ? ORDER BY id",
+            (inspection_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def note(self, note_id: int) -> dict[str, Any] | None:
+        return _row(
+            self._conn.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
+        )
+
+    def latest_note(self, inspection_id: str, component: str) -> dict[str, Any] | None:
+        """The newest note for a component is the one that counts."""
+        return _row(
+            self._conn.execute(
+                "SELECT * FROM notes WHERE inspection_id = ? AND component = ?"
+                " ORDER BY id DESC LIMIT 1",
+                (inspection_id, component),
+            ).fetchone()
+        )
+
+    def latest_notes(self, inspection_id: str) -> list[dict[str, Any]]:
+        """Newest note per component, in component order, for the report."""
+        rows = self._conn.execute(
+            "SELECT * FROM notes WHERE inspection_id = ? AND id IN ("
+            "  SELECT MAX(id) FROM notes WHERE inspection_id = ? GROUP BY component"
+            ") ORDER BY component",
+            (inspection_id, inspection_id),
+        ).fetchall()
+        return [dict(row) for row in rows]
 
     def rejected(self, inspection_id: str) -> list[dict[str, Any]]:
         rows = self._conn.execute(

@@ -86,6 +86,7 @@ const inspection = {
 
 export const detail: Detail = {
   inspection,
+  notes: [],
   clips: [
     {
       id: 1,

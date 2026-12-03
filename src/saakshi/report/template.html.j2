@@ -281,6 +281,37 @@ footer.report-footer {
   </section>
 
   <section>
+    <h2>{{ l["officer_notes.heading"] }}</h2>
+    {% if officer_notes %}
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["officer_notes.component"] }}</th>
+          <th>{{ l["officer_notes.note"] }}</th>
+          <th>{{ l["officer_notes.by"] }}</th>
+          <th>{{ l["officer_notes.at"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for note in officer_notes %}
+        <tr>
+          <td>{{ note.label }}</td>
+          <td>
+            {{ note.text }}
+            {% if note.machine %}<br><span class="muted">{{ note.machine_label }}</span>{% endif %}
+          </td>
+          <td>{{ note.by }}</td>
+          <td>{{ note.at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">{{ l["officer_notes.none"] }}</p>
+    {% endif %}
+  </section>
+
+  <section>
     <h2>{{ l["notes.heading"] }}</h2>
     <p><strong>Q5</strong> — {{ l["notes.q5"] }}</p>
     <p><strong>Q7</strong> — {{ l["notes.q7"] }}</p>

@@ -43,6 +43,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         runs=args.runs,
         out_dir=out_dir,
         reuse_cache=args.reuse_cache,
+        prompt=args.prompt,
     )
     overall = metrics["overall"]
     print(
@@ -96,6 +97,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--out", default=None, help="output directory (default evaluation/runs/<UTC timestamp>)"
     )
     run.add_argument("--reuse-cache", action="store_true", help="replay stored responses only")
+    run.add_argument(
+        "--prompt",
+        choices=("extract_v1", "extract_v2"),
+        default="extract_v2",
+        help="extraction prompt version (v2 includes the label's officer note, if any)",
+    )
     run.set_defaults(func=cmd_run)
 
     agreement = sub.add_parser(

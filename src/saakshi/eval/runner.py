@@ -13,7 +13,13 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from .. import PROJECT_ROOT, SaakshiError, load_prompt
-from ..extract import EXTRACT_PROMPT_FILE, render_extract_prompt, run_extraction
+from ..extract import (
+    DEFAULT_EXTRACT_PROMPT,
+    EXTRACT_PROMPT_V2,
+    prompt_file_for,
+    render_extract_prompt,
+    run_extraction,
+)
 from ..frames import extract_frames, file_sha256
 from ..grounding import RECHECK_PROMPT_FILE, parse_frame_id, recheck
 from ..llm import LLMClient, load_models
@@ -171,6 +177,7 @@ def run_evaluation(
     cache_dir: str | Path | None = None,
     reuse_cache: bool = False,
     trace_dir: str | Path | None = None,
+    prompt: str = DEFAULT_EXTRACT_PROMPT,
 ) -> dict[str, Any]:
     """Extract, ground and re-check every clip, then score it against the labels."""
     if runs < 1:
@@ -182,8 +189,11 @@ def run_evaluation(
     traces_dir = Path(trace_dir) if trace_dir is not None else out / "traces"
     cache_root = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_ROOT
 
+    prompt_file = prompt_file_for(prompt)
     prompt_hashes = {
-        "extract": sha256_text(render_extract_prompt()),
+        # The note is per clip, so this header hash is the prompt without one;
+        # each clip record carries the hash actually sent.
+        "extract": sha256_text(render_extract_prompt(prompt_file, None)),
         "recheck": sha256_text(load_prompt(Path(RECHECK_PROMPT_FILE).name)),
     }
     client_name = type(client).__name__
@@ -225,9 +235,17 @@ def run_evaluation(
                 fps=label.fps,
             )
             frames_by_id = {frame.frame_id: frame for frame in frames}
-            tracer = Tracer(label.clip_id, traces_dir, EXTRACT_PROMPT_FILE)
+            # Only v2 knows what an officer note is; v1 stays the no-notes baseline.
+            note = label.note if prompt_file == EXTRACT_PROMPT_V2 else None
+            tracer = Tracer(label.clip_id, traces_dir, prompt_file)
             extraction = run_extraction(
-                frames, label.component, caching, model, tracer=tracer
+                frames,
+                label.component,
+                caching,
+                model,
+                tracer=tracer,
+                prompt_file=prompt_file,
+                note=note,
             )
 
             predictions: list[Prediction] = []
@@ -330,6 +348,8 @@ def run_evaluation(
                 "component": label.component,
                 "fps": label.fps,
                 "clip_sha256": clip_sha,
+                "prompt_sha256": extraction.prompt_sha256,
+                "officer_note": bool(note),
                 "frames": len(frames),
                 "latency_s": round(statistics.mean(run_latencies), 3),
                 "latencies_s": [round(value, 3) for value in run_latencies],
@@ -378,6 +398,7 @@ def run_evaluation(
         "fake": fake,
         "runs": runs,
         "tolerance": tolerance_value,
+        "extract_prompt": prompt_file,
         "prompts": prompt_hashes,
         "fps": sorted({label.fps for label in labels}),
         "overall": overall,

@@ -104,6 +104,28 @@ export type AssessmentResult = {
   criteria: CriterionResult[];
 };
 
+export type VoiceSummary = {
+  detected_language?: string;
+  transcript_original?: string | null;
+  english_summary?: string;
+  key_terms?: string[];
+  intelligible?: boolean;
+  error?: string;
+};
+
+export type Note = {
+  id: number;
+  inspection_id: string;
+  component: string;
+  kind: "typed" | "voice";
+  text: string | null;
+  lang: string | null;
+  summary: VoiceSummary | null;
+  has_audio: boolean;
+  created_by: string;
+  created_at: string;
+};
+
 export type Detail = {
   inspection: Inspection;
   clips: Clip[];
@@ -122,6 +144,7 @@ export type Detail = {
     created_by: string;
     created_at: string;
   } | null;
+  notes: Note[];
   counts: Counts;
 };
 

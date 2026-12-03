@@ -4,7 +4,7 @@ An evidence pack for disaster-damaged house assessments in Sri Lanka. A Grama
 Niladhari records one short clip per building component; Gemini proposes
 observations that must cite real frames; the officer confirms or corrects them;
 deterministic code applies NDRSC Guideline 10/2026 section 5 and produces a
-Sinhala/English report for the Divisional Valuation Committee.
+Sinhala/Tamil/English report for the Divisional Valuation Committee.
 
 AI Kasthiram 2026 (DevFest Sri Lanka), Track 1: Government Digitalisation.
 
@@ -47,13 +47,13 @@ tilt or foundation length from video; those stay officer measurements.
 | Officer review: accept / edit / reject / add, mandatory frame views, audit log | Works | `tests/api/test_inspection_flow.py`, `web/src/__tests__/review.test.tsx` |
 | Rules engine: Guideline 10/2026 s5, per-criterion trace, boundaries | Works | `tests/rules/` (96 tests), `config/rules/ndrsc_drs_10_2026.yaml` |
 | Integrity checks: reuse, near-duplicate, capture time, short clip, missing component | Works | `tests/test_integrity.py`, `tests/api/test_integrity_api.py`, `evaluation/INTEGRITY_RESULTS.md` |
-| Evidence report: immutable HTML versions, si/en, cited thumbnails, print to PDF | Works | `tests/api/test_reports.py`, `docs/screenshots/07*,08*` |
-| Sinhala translation of finding descriptions | Implemented; canned client and failure path tested, **real translation quality unverified** | `tests/api/test_reports.py`, `tests/test_llm.py` |
-| Voice notes (Sinhala/Tamil) | CLI spike only (`saakshi.cli voice`); **not wired into the app, real API unverified** | `src/saakshi/cli.py`, `tests/test_cli.py` |
+| Evidence report: immutable HTML versions, en/si/ta, cited thumbnails, print to PDF | Works | `tests/api/test_reports.py`, `docs/screenshots/07*,08*,11*` |
+| Sinhala and Tamil translation of finding descriptions | Implemented; canned client and failure path tested, **real translation quality unverified** | `tests/api/test_reports.py`, `tests/api/test_notes.py`, `tests/test_llm.py` |
+| Officer notes per component (typed and 60 s voice) | Works offline; audio summarised by the canned client, **real voice API and real speakers unverified** | `tests/api/test_notes.py`, `web/src/__tests__/notes.test.tsx`, `docs/screenshots/09*,10*` |
 | Evaluation runner: matching, P/R/F1, grounding, invalid IDs, latency, stability, κ | Works offline; **real-model numbers pending** | `tests/test_eval_*.py`, `evaluation/RESULTS.example.md` |
-| Tamil UI or Tamil report | Not built (Tamil fonts are bundled for place names) | `web/public/fonts/` |
+| Tamil UI and Tamil report | Implemented; machine-drafted, **needs native-speaker review** | `web/src/i18n/ta.json`, `src/saakshi/report/i18n/ta.json`, `tests/test_i18n_parity.py` |
 
-`python -m pytest` currently reports **219 passed**; the web app has 14 Vitest
+`python -m pytest` currently reports **243 passed**; the web app has 22 Vitest
 tests and a clean build. Most model tests use a canned client, so they prove the
 code paths, not Gemini's accuracy.
 
@@ -66,8 +66,8 @@ string is inlined in code.
 | --- | --- | --- |
 | Extraction | `extraction` | Frames + prompt -> typed observations citing frame IDs |
 | Re-check | `extraction` | Second call per observation, given only its cited frames, answers supported / not supported / unclear |
-| Voice notes (spike) | `voice` | Sinhala/Tamil voice note -> English summary + key terms |
-| Translation | `translation` | One batched call that renders finding descriptions in Sinhala |
+| Voice notes | `voice` | Sinhala/Tamil voice note -> English summary + key terms (app and CLI) |
+| Translation | `translation` | One batched call that renders finding descriptions in Sinhala or Tamil |
 | Comparison (spike) | `comparison` | Optional model comparison experiment |
 
 Deliberately **not** Gemini: rules and thresholds (pure Python + YAML), integrity
@@ -171,8 +171,10 @@ repository, so no model accuracy number is claimed here.
   percentage and flagged as advisory/unresolved; 5.IV uses 0.0067 exactly as
   printed while 1/150 = 0.00667.
 - pHash integrity detection mostly misses 25% crops and re-filmed copies.
-- Sinhala UI and report strings are machine-drafted and need native-speaker
-  review; there is no Tamil interface or report.
+- Sinhala and Tamil UI and report strings are machine-drafted and need
+  native-speaker review; no native speaker has checked them yet.
+- Voice-note summaries and translations have only run against the canned client;
+  their quality with real speakers and the real Gemini API is unmeasured.
 - Single machine, SQLite, no authentication; not a deployed service.
 
 ## AI tools used

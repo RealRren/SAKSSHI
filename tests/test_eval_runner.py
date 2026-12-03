@@ -176,3 +176,60 @@ def test_reuse_cache_reports_a_miss_without_calling(tmp_path: Path, test_clip: P
     else:  # pragma: no cover - the call above must fail
         raise AssertionError("expected a cache miss")
     assert client.calls == []
+
+
+def test_prompt_v2_passes_the_label_note_and_v1_ignores_it(
+    tmp_path: Path, test_clip: Path
+) -> None:
+    clips, labels = make_set(tmp_path, test_clip)
+    note = "Crack above the door frame."
+    labeled = label_text(
+        "c1",
+        "staged",
+        "  - indicator_code: wall_cracking_or_spalling\n"
+        "    frame_start: 4\n"
+        "    frame_end: 5\n"
+        "    visibility: visible\n",
+    ) + f"note: \"{note}\"\n"
+    (labels / "c1.yaml").write_text(labeled, encoding="utf-8")
+
+    v2 = FakeClient(responses("c1-walls-0005"))
+    metrics = run_evaluation(
+        clips_dir=clips,
+        labels_dir=labels,
+        client=v2,
+        model="test-model",
+        out_dir=tmp_path / "run-v2",
+        cache_dir=tmp_path / "cache-v2",
+        prompt="extract_v2",
+    )
+    v2_prompts = [
+        part.text
+        for call in v2.calls
+        for part in call["parts"]
+        if hasattr(part, "text")
+    ]
+    assert any("OFFICER NOTE (context, not evidence)" in text for text in v2_prompts)
+    assert any(note in text for text in v2_prompts)
+    assert metrics["extract_prompt"] == "prompts/extract_v2.md"
+    assert metrics["clips"][0]["officer_note"] is True
+
+    v1 = FakeClient(responses("c1-walls-0005"))
+    v1_metrics = run_evaluation(
+        clips_dir=clips,
+        labels_dir=labels,
+        client=v1,
+        model="test-model",
+        out_dir=tmp_path / "run-v1",
+        cache_dir=tmp_path / "cache-v1",
+        prompt="extract_v1",
+    )
+    v1_prompts = [
+        part.text
+        for call in v1.calls
+        for part in call["parts"]
+        if hasattr(part, "text")
+    ]
+    assert not any(note in text for text in v1_prompts)
+    assert v1_metrics["extract_prompt"] == "prompts/extract_v1.md"
+    assert v1_metrics["clips"][0]["officer_note"] is False

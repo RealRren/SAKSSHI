@@ -20,11 +20,16 @@ from fastapi.responses import FileResponse, HTMLResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from ..extract import EXTRACT_PROMPT_FILE, render_extract_prompt, run_extraction
+from .. import load_prompt
+from ..extract import (
+    DEFAULT_EXTRACT_PROMPT,
+    render_extract_prompt,
+    run_extraction,
+)
 from ..frames import Frame, extract_frames, file_sha256, probe_clip
 from ..grounding import recheck, validate_frame_ids
 from ..integrity import image_capture_time, refresh_integrity
-from ..llm import LLMClient, load_models
+from ..llm import FilePart, LLMClient, TextPart, load_models
 from ..report import (
     COLOMBO,
     FINDING_STATUSES,
@@ -32,9 +37,9 @@ from ..report import (
     finalize_html,
     translate_descriptions,
 )
-from ..report.translate import TRANSLATE_PROMPT_FILE
+from ..report.translate import target_for
 from ..rules import AssessmentInput, evaluate, load_ruleset
-from ..schemas import COMPONENTS, Observation
+from ..schemas import COMPONENTS, Observation, VoiceNoteResult
 from ..store import PENDING_REVIEW_STATUSES, Store
 from ..trace import Tracer
 from .deps import (
@@ -60,6 +65,19 @@ VIDEO_TYPES = {"video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".w
 
 MAX_IMAGES_PER_COMPONENT = 10
 THUMB_MAX_PX = 320
+# SPEC-009: a voice note is at most 60 seconds; the browser caps it and the
+# server rejects anything longer using the ffprobe duration.
+MAX_NOTE_SECONDS = 60
+AUDIO_TYPES = {
+    "audio/webm": ".webm",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/ogg": ".ogg",
+    "audio/mpeg": ".mp3",
+}
+VOICE_PROMPT_FILE = "prompts/voice_v2.md"
 
 
 class InspectionCreate(BaseModel):
@@ -120,6 +138,45 @@ def _flag_view(row: dict[str, Any]) -> dict[str, Any]:
         "status": row["status"],
         "ack_by": row["ack_by"],
         "ack_reason": row["ack_reason"],
+        "created_at": row["created_at"],
+    }
+
+
+def _note_text(row: dict[str, Any] | None) -> str | None:
+    """The latest note's context text: typed text, or a processed voice summary."""
+    if row is None:
+        return None
+    if row["kind"] == "typed":
+        text = (row.get("text") or "").strip()
+        return text or None
+    summary = _note_summary(row)
+    if not summary.get("intelligible"):
+        return None
+    text = str(summary.get("english_summary") or "").strip()
+    return text or None
+
+
+def _note_summary(row: dict[str, Any]) -> dict[str, Any]:
+    if not row.get("summary_json"):
+        return {}
+    try:
+        value = json.loads(str(row["summary_json"]))
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _note_view(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "inspection_id": row["inspection_id"],
+        "component": row["component"],
+        "kind": row["kind"],
+        "text": row["text"],
+        "lang": row["lang"],
+        "summary": _note_summary(row) or None,
+        "has_audio": bool(row["audio_path"]),
+        "created_by": row["created_by"],
         "created_at": row["created_at"],
     }
 
@@ -317,6 +374,7 @@ def inspection_detail(
         ],
         "assessment_input": store.get_assessment_input(inspection_id),
         "latest_assessment": store.latest_assessment(inspection_id),
+        "notes": [_note_view(row) for row in store.notes(inspection_id)],
         "counts": store.counts(inspection_id),
     }
 
@@ -517,11 +575,14 @@ def extract_component(
     frames_by_id = {frame.frame_id: frame for frame in frames}
 
     model = load_models()["extraction"]
-    prompt_text = render_extract_prompt()
+    # SPEC-009: the latest note is context for the model, never evidence.
+    note_text = _note_text(store.latest_note(inspection_id, component))
+    prompt_file = DEFAULT_EXTRACT_PROMPT
+    prompt_text = render_extract_prompt(prompt_file, note_text)
     tracer = Tracer(
         inspection_id,
         directory=data_dir / "traces",
-        prompt_file=EXTRACT_PROMPT_FILE,
+        prompt_file=prompt_file,
         prompt_text=prompt_text,
     )
 
@@ -529,7 +590,15 @@ def extract_component(
     superseded_ids = [row["id"] for row in superseded]
     store.supersede_observations(superseded_ids)
 
-    run = run_extraction(frames, component, client, model, tracer=tracer)
+    run = run_extraction(
+        frames,
+        component,
+        client,
+        model,
+        tracer=tracer,
+        prompt_file=prompt_file,
+        note=note_text,
+    )
 
     stored: list[dict[str, Any]] = []
     for observation in run.observations:
@@ -567,17 +636,21 @@ def extract_component(
         after={
             "component": component,
             "model": model,
+            "prompt_file": run.prompt_file,
             "prompt_sha256": run.prompt_sha256,
             "sent_frame_ids": run.sent_frame_ids,
             "stored": stored,
             "rejected": len(run.rejected),
+            "officer_note_used": bool(note_text),
         },
     )
     return {
         "inspection_id": inspection_id,
         "component": component,
         "model": model,
+        "prompt_file": run.prompt_file,
         "prompt_sha256": run.prompt_sha256,
+        "officer_note_used": bool(note_text),
         "sent_frame_ids": run.sent_frame_ids,
         "stored": stored,
         "rejected": [
@@ -625,6 +698,174 @@ def get_frame(
 
 
 # --- officer review ------------------------------------------------------
+
+
+# --- officer notes (SPEC-009) ---------------------------------------------
+
+
+@router.post("/inspections/{inspection_id}/components/{component}/notes", status_code=201)
+def add_note(
+    inspection_id: str,
+    component: str,
+    kind: Literal["typed", "voice"] = Form(...),
+    text: str | None = Form(default=None),
+    lang: str | None = Form(default=None),
+    file: UploadFile | None = File(default=None),
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+    client: LLMClient | None = Depends(get_optional_llm_client),
+    data_dir: Path = Depends(get_data_dir),
+) -> dict[str, Any]:
+    """A typed note, or a recorded (<= 60 s) voice note summarised by Gemini.
+
+    A note is context, never evidence: extraction still requires cited frames.
+    Every save inserts a row, so edits keep the earlier note in the audit trail.
+    """
+    _require_inspection(store, inspection_id)
+    if component not in COMPONENTS:
+        raise HTTPException(status_code=422, detail=f"component must be one of {list(COMPONENTS)}")
+
+    if kind == "typed":
+        cleaned = (text or "").strip()
+        if not cleaned:
+            raise HTTPException(status_code=422, detail="a typed note needs text")
+        if len(cleaned) > 2000:
+            raise HTTPException(status_code=422, detail="a typed note is limited to 2000 characters")
+        note_id = store.add_note(
+            inspection_id=inspection_id,
+            component=component,
+            kind="typed",
+            text=cleaned,
+            lang=(lang or None),
+            created_by=reviewer,
+        )
+        _event(
+            store,
+            inspection_id,
+            reviewer,
+            "note_added",
+            target=f"note:{note_id}",
+            after={"note_id": note_id, "component": component, "kind": "typed"},
+        )
+        return {"note": _note_view(store.note(note_id)), "processed": True}
+
+    if file is None:
+        raise HTTPException(status_code=422, detail="a voice note needs an audio file")
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type not in AUDIO_TYPES:
+        raise HTTPException(
+            status_code=415,
+            detail=(
+                f"unsupported audio type {content_type or '<missing>'}; "
+                f"expected one of {sorted(AUDIO_TYPES)}"
+            ),
+        )
+    data = file.file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="uploaded audio is empty")
+    sha256 = hashlib.sha256(data).hexdigest()
+
+    audio_dir = data_dir / "media" / inspection_id / component / "notes"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    stored = audio_dir / f"{sha256[:12]}{AUDIO_TYPES[content_type]}"
+    stored.write_bytes(data)
+
+    try:
+        duration = probe_clip(stored).duration_s
+    except Exception as exc:  # noqa: BLE001 - a bad audio file is a 422, not a 500
+        stored.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail=f"the audio could not be read: {exc}") from exc
+    if duration is None:
+        stored.unlink(missing_ok=True)
+        raise HTTPException(status_code=422, detail="the audio duration could not be read")
+    if float(duration) > MAX_NOTE_SECONDS:
+        stored.unlink(missing_ok=True)
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"voice notes are limited to {MAX_NOTE_SECONDS} seconds "
+                f"(this one is {float(duration):.0f} s)"
+            ),
+        )
+
+    summary: dict[str, Any]
+    processed = False
+    if client is None:
+        summary = {
+            "intelligible": False,
+            "english_summary": "",
+            "key_terms": [],
+            "error": "no model client is configured",
+        }
+    else:
+        model = load_models()["voice"]
+        prompt_text = load_prompt("voice_v2.md")
+        tracer = Tracer(
+            inspection_id,
+            directory=data_dir / "traces",
+            prompt_file=VOICE_PROMPT_FILE,
+            prompt_text=prompt_text,
+        )
+        try:
+            result = tracer.call(
+                client,
+                [TextPart(prompt_text), FilePart(data, content_type)],
+                VoiceNoteResult,
+                model,
+                input_file_sha256=sha256,
+            )
+            summary = result.model_dump(mode="json")  # type: ignore[attr-defined]
+            processed = bool(summary.get("intelligible"))
+        except Exception as exc:  # noqa: BLE001 - a failed note must never block
+            summary = {
+                "intelligible": False,
+                "english_summary": "",
+                "key_terms": [],
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+
+    note_id = store.add_note(
+        inspection_id=inspection_id,
+        component=component,
+        kind="voice",
+        lang=(lang or None),
+        audio_path=str(stored),
+        audio_sha256=sha256,
+        summary=summary,
+        created_by=reviewer,
+    )
+    _event(
+        store,
+        inspection_id,
+        reviewer,
+        "note_added",
+        target=f"note:{note_id}",
+        after={
+            "note_id": note_id,
+            "component": component,
+            "kind": "voice",
+            "audio_sha256": sha256,
+            "duration_s": round(float(duration), 1),
+            "intelligible": bool(summary.get("intelligible")),
+        },
+    )
+    return {"note": _note_view(store.note(note_id)), "processed": processed}
+
+
+@router.get("/notes/{note_id}/audio")
+def note_audio(
+    note_id: int,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+) -> FileResponse:
+    """The recorded audio for a voice note; never included in the report."""
+    row = store.note(note_id)
+    if row is None or not row["audio_path"]:
+        raise HTTPException(status_code=404, detail=f"no audio for note {note_id}")
+    path = Path(str(row["audio_path"]))
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail=f"audio file missing for note {note_id}")
+    return FileResponse(path)
 
 
 @router.patch("/observations/{observation_id}")
@@ -753,7 +994,7 @@ def add_officer_observation(
 class ReportCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    lang: Literal["si", "en"]
+    lang: Literal["si", "en", "ta"]
 
 
 @router.post("/inspections/{inspection_id}/reports", status_code=201)
@@ -801,17 +1042,22 @@ def create_report(
                 frames[frame_id] = frame
 
     translator = None
-    if body.lang == "si" and client is not None:
+    target = target_for(body.lang)
+    if target is not None and client is not None:
         model = load_models()["translation"]
         tracer = Tracer(
             inspection_id,
             directory=data_dir / "traces",
-            prompt_file=TRANSLATE_PROMPT_FILE,
+            prompt_file=target[0],
         )
 
         def translator(descriptions: list[str]) -> tuple[dict[str, str] | None, str | None]:
             return translate_descriptions(
-                descriptions, client=client, model=model, tracer=tracer
+                descriptions,
+                client=client,
+                model=model,
+                tracer=tracer,
+                lang=body.lang,
             )
 
     version = store.next_report_version(inspection_id)
@@ -830,6 +1076,7 @@ def create_report(
         ruleset=ruleset,
         translator=translator,
         integrity_flags=store.integrity_flags(inspection_id),
+        notes=store.latest_notes(inspection_id),
     )
     html, html_sha256 = finalize_html(canonical)
     report_id = store.add_report(

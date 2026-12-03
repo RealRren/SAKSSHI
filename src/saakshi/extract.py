@@ -20,7 +20,13 @@ from .schemas import (
 from .trace import Tracer, sha256_text
 
 EXTRACT_PROMPT_FILE = "prompts/extract_v1.md"
+EXTRACT_PROMPT_V2 = "prompts/extract_v2.md"
+# Prompt versions the API/eval can ask for, and the version the app uses (notes as context).
+EXTRACT_PROMPTS: dict[str, str] = {"extract_v1": EXTRACT_PROMPT_FILE, "extract_v2": EXTRACT_PROMPT_V2}
+DEFAULT_EXTRACT_PROMPT = EXTRACT_PROMPT_V2
 DEFAULT_MAX_FRAMES = 60
+OFFICER_NOTE_DELIMITER_START = "<<< OFFICER NOTE (context, not evidence)"
+OFFICER_NOTE_DELIMITER_END = "END OFFICER NOTE >>>"
 
 
 class ExtractionRun(BaseModel):
@@ -63,12 +69,39 @@ def inspection_id_from_frames(frames: Sequence[Frame], component: str) -> str:
     return "unknown-inspection"
 
 
-def render_extract_prompt() -> str:
+def prompt_file_for(name: str) -> str:
+    """Resolve `extract_v1`/`extract_v2` (or a prompt path) to a prompt file."""
+    if name in EXTRACT_PROMPTS:
+        return EXTRACT_PROMPTS[name]
+    if name.startswith("prompts/") and name.endswith(".md"):
+        return name
+    raise SaakshiError(
+        f"unknown extraction prompt {name!r}; choose one of {sorted(EXTRACT_PROMPTS)}"
+    )
+
+
+def officer_note_block(note: str | None) -> str:
+    """A clearly delimited context block; empty when there is no note."""
+    text = (note or "").strip()
+    if not text:
+        return ""
+    return (
+        f"\n\n{OFFICER_NOTE_DELIMITER_START}\n{text}\n{OFFICER_NOTE_DELIMITER_END}"
+    )
+
+
+def render_extract_prompt(
+    prompt_file: str = DEFAULT_EXTRACT_PROMPT, note: str | None = None
+) -> str:
     """Prompt text plus the allowed indicator codes taken from the rules YAML."""
     from .schemas import allowed_indicator_codes
 
     codes = "\n".join(f"- {code}" for code in allowed_indicator_codes())
-    return f"{load_prompt('extract_v1.md')}\n\nAllowed indicator codes:\n{codes}"
+    text = load_prompt(Path(prompt_file).name)
+    return (
+        f"{text}{officer_note_block(note)}\n\n"
+        f"Allowed indicator codes:\n{codes}"
+    )
 
 
 def build_parts(frames: Sequence[Frame], prompt_text: str) -> list[Part]:
@@ -90,6 +123,8 @@ def run_extraction(
     max_frames: int = DEFAULT_MAX_FRAMES,
     tracer: Tracer | None = None,
     trace_dir: str | Path = Path("traces"),
+    prompt_file: str = DEFAULT_EXTRACT_PROMPT,
+    note: str | None = None,
 ) -> ExtractionRun:
     """Extract observations, reject ungrounded ones, record what was sent."""
     if component not in COMPONENTS:
@@ -99,13 +134,13 @@ def run_extraction(
 
     selected = select_frames(frames, max_frames)
     sent_ids = [frame.frame_id for frame in selected]
-    prompt_text = render_extract_prompt()
+    prompt_text = render_extract_prompt(prompt_file, note)
 
     if tracer is None:
         tracer = Tracer(
             inspection_id=inspection_id_from_frames(selected, component),
             directory=trace_dir,
-            prompt_file=EXTRACT_PROMPT_FILE,
+            prompt_file=prompt_file,
             prompt_text=prompt_text,
         )
 
@@ -134,6 +169,7 @@ def run_extraction(
         inspection_id=tracer.inspection_id,
         component=component,
         model=model,
+        prompt_file=prompt_file,
         prompt_sha256=sha256_text(prompt_text),
         sent_frame_ids=sent_ids,
         observations=kept,
