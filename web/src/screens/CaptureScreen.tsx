@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { api, ApiError } from "../api";
 import { FrameImage } from "../components/FrameImage";
+import { IntegrityPanel } from "../components/IntegrityPanel";
 import { type Lang, label, translate } from "../i18n";
 import type { Detail, Ruleset } from "../types";
 
@@ -101,6 +102,8 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
       ) : null}
       <p className="guidance">{t("capture.guidance")}</p>
       {error ? <p className="error">{error}</p> : null}
+
+      <IntegrityPanel inspectionId={inspectionId} lang={lang} />
 
       <ul className="list">
         {ruleset.components.map((component) => {

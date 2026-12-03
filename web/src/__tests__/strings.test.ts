@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import en from "../i18n/en.json";
 import si from "../i18n/si.json";
 
-const FORBIDDEN = ["eligible", "approved", "safe"];
+const FORBIDDEN = ["eligible", "approved", "safe", "fraud", "fake"];
 
 function flatten(value: unknown): string[] {
   if (typeof value === "string") return [value];

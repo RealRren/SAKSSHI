@@ -94,6 +94,13 @@ export function DashboardScreen({ lang, ruleset, onOpen }: Props) {
               <span className={`chip status-${inspection.status}`}>
                 {t(`inspection_status.${inspection.status}`)}
               </span>
+              {inspection.counts?.integrity_warnings ? (
+                <span className="chip chip-warning" data-testid="integrity-warning-badge">
+                  {t("dashboard.integrity_warnings", {
+                    n: inspection.counts.integrity_warnings,
+                  })}
+                </span>
+              ) : null}
             </div>
             <p className="hint">
               {inspection.gn_division} · {label(lang, "field", inspection.building_type)} ·{" "}

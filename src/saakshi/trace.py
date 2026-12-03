@@ -63,6 +63,7 @@ class Tracer:
             raise
         finally:
             latency_ms = (time.perf_counter() - started) * 1000
+            usage = getattr(client, "last_usage", None)
             self.write(
                 model=model,
                 prompt_sha256=sha256_text(
@@ -74,6 +75,7 @@ class Tracer:
                 error=error,
                 input_frame_ids=list(input_frame_ids) if input_frame_ids is not None else None,
                 input_file_sha256=input_file_sha256,
+                usage=usage if isinstance(usage, dict) else None,
             )
 
     def write(
@@ -88,6 +90,7 @@ class Tracer:
         input_frame_ids: list[str] | None = None,
         input_file_sha256: str | None = None,
         prompt_file: str | None = None,
+        usage: dict[str, int] | None = None,
     ) -> None:
         record: dict[str, Any] = {
             "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -100,6 +103,7 @@ class Tracer:
             "parsed": parsed.model_dump(mode="json") if parsed is not None else None,
             "latency_ms": round(latency_ms, 1),
             "error": error,
+            "usage": usage,
         }
         self.directory.mkdir(parents=True, exist_ok=True)
         with self.trace_path.open("a", encoding="utf-8") as handle:

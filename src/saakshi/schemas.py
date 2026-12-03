@@ -104,3 +104,16 @@ class VideoTimestampsResponse(BaseModel):
 class RejectedObservation(BaseModel):
     observation: Observation
     reason: str
+
+
+class TranslationItem(BaseModel):
+    """One Sinhala line for one numbered English input line (D10)."""
+
+    index: int = Field(ge=1)
+    sinhala: str = Field(min_length=1)
+
+
+class TranslationResponse(BaseModel):
+    """Gemini output for the batched description translation of one report."""
+
+    items: list[TranslationItem] = Field(default_factory=list)

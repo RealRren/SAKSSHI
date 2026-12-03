@@ -111,6 +111,61 @@ banner. Tests: `cd web && npm test`. Screenshots of every screen at phone width
 are in `docs/screenshots/`. `scripts/e2e_smoke.py` runs one inspection end to
 end against fake mode.
 
+### Evidence report
+
+The Result screen generates the committee evidence pack. `POST
+/inspections/{id}/reports` with `{"lang": "si"|"en"}` renders a deterministic
+A4 HTML report from stored data (Jinja2 template in `src/saakshi/report/`) and
+stores it immutably in the `reports` table; regenerating creates the next
+version. `GET /reports/{id}` returns the stored HTML exactly as stored, and the
+browser's "Save as PDF" is the PDF route. Report labels live in
+`src/saakshi/report/i18n/{en,si}.json`, and every cited frame is inlined as a
+320 px data URI so the file is self-contained. For `si`, observation
+descriptions are translated in one traced, batched Gemini call and printed above
+the English original; a failed translation never blocks the report. Noto Sans
+Sinhala and Noto Sans Tamil (OFL) are bundled in `web/public/fonts/` and inlined
+into Sinhala reports, so they render offline.
+
+## Evaluation (model + grounding metrics)
+
+`src/saakshi/eval/` scores labelled clips with the same pipeline the product
+uses (frames -> extraction -> frame-ID validation -> re-check) and writes only
+generated numbers. Never type a number into `evaluation/RESULTS.md` by hand.
+
+Labels: one YAML file per clip in `evaluation/labels/` (staged or public clips)
+or `data/private/labels/` (real households, never committed). Each file names
+the clip, its component, the annotator and `fps`, and lists every damage item
+with `indicator_code`, an inclusive `frame_start`/`frame_end` range and
+`visibility`. An undamaged clip has `items: []`. Indicator codes are checked
+against `config/rules/*.yaml`; the match tolerance is `config/eval.yaml`.
+
+```bash
+# Real run (needs GEMINI_API_KEY). Clips are named <clip_id>.mp4 in --clips.
+python -m saakshi.eval run --clips data/private/clips --labels data/private/labels \
+    --runs 3 --out evaluation/runs/2026-12-06
+python -m saakshi.eval report --run evaluation/runs/2026-12-06
+
+# Inter-annotator agreement, then include it in the results file
+python -m saakshi.eval agreement --a labels/A --b labels/B --out evaluation/runs/2026-12-06/agreement.json
+python -m saakshi.eval report --run evaluation/runs/2026-12-06 --agreement evaluation/runs/2026-12-06/agreement.json
+
+# Re-score from stored responses with no API calls
+python -m saakshi.eval run --clips ... --labels ... --reuse-cache
+
+# Offline demo only: canned model output, clearly marked FAKE
+SAAKSHI_FAKE_LLM=1 python -m saakshi.eval run --clips <3 test clips> --labels <labels>
+python -m saakshi.eval report --run <run dir> --out evaluation/RESULTS.example.md
+```
+
+Output of a run: `metrics.json` (all numbers, split by `staged` / `real` /
+`undamaged`), `predictions.csv` (every prediction and missed label per clip),
+the model traces, and the response cache. `evaluation/runs/` is gitignored.
+`evaluation/RESULTS.example.md` is an honest **fake-mode** illustration; the
+real `evaluation/RESULTS.md` is generated from the staged and consented clips
+and committed when the lead has them. The runner reports invalid-ID
+rejections, grounding rate, re-check agreement, visibility accuracy, latency
+and token usage (when the SDK reports it), and flags the sample's caveats.
+
 ## Repo layout
 
 ```

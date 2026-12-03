@@ -8,6 +8,21 @@ export type Counts = {
   rejected: number;
   superseded: number;
   flagged: number;
+  integrity_warnings: number;
+};
+
+export type IntegrityFlag = {
+  id: number;
+  inspection_id: string;
+  code: string;
+  severity: "info" | "warning";
+  component: string | null;
+  evidence: Record<string, unknown>;
+  explanation: string;
+  status: "open" | "acknowledged";
+  ack_by: string | null;
+  ack_reason: string | null;
+  created_at: string;
 };
 
 export type Inspection = {
@@ -158,3 +173,15 @@ export type Ruleset = {
 };
 
 export type Health = { status: string; fake_llm: boolean };
+
+export type ReportVersion = {
+  id: number;
+  inspection_id: string;
+  report_ref: string;
+  version: number;
+  lang: "si" | "en";
+  assessment_id: number;
+  html_sha256: string;
+  created_by: string;
+  created_at: string;
+};
