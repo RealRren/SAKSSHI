@@ -11,7 +11,8 @@ Next update due: after the Day-1 spike (3 Dec)
 - Research and feasibility report: **done** (see README link).
 - Verdict: **conditional GO**, with the project reframed (below) and a go/pivot gate at the end of 4 Dec.
 - SPEC-001 spike harness: **PASS (PR #1)**, merge it. Not yet run against the live API.
-- **SPEC-002 rules engine issued to Freebuff.** Lead runs the Day-1 spike in parallel.
+- SPEC-002 rules engine: **PASS (PR #2)**. Merge #1 then #2.
+- **SPEC-003 inspection backend issued.** Day-1 spike (lead) still pending.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -23,6 +24,8 @@ Next update due: after the Day-1 spike (3 Dec)
 | D4 | Rules engine is **pure Python, no LLM**, rules stored as versioned data with citations | Brief's deterministic principle; policy may change | `config/rules/` |
 | D5 | System never outputs "eligible", an amount, or "safe/unsafe". Only "criterion X met / needs measurement / refer to committee" | Human decision-making stays central | brief section 2 |
 | D6 | Partial-damage costing (NBRO 2020 rate schedule) is **out of MVP** | Needs measured quantities; applicability unverified | report section 2.2 |
+| D8 | An unset `nbro_*` input keeps 5.III pending; officers record "no NBRO recommendation" explicitly | Honest status, no silent defaults | REVIEWS #2 |
+| D9 | An observation can't be accepted until that reviewer has opened its cited frames (enforced by the API) | Guards against officers rubber-stamping AI output | SPEC-003 |
 | D7 | Raw household footage never enters the public repo | Competition requires a public repo | `.gitignore`, `data/README.md` |
 
 ## 3. Open questions (owner -> answer by)
@@ -38,7 +41,7 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 4. Next actions (in order)
 
-- [ ] **Today (2 Dec):** claim Gemini credits on the team dashboard (+5; window 1-7 Dec). Keep a screenshot as proof.
+- [x] Gemini credits claimed 3 Dec 10:04 (project `gdp-event-mkxtvf`, credit ends 3 Dec 22:13). Proof screenshot kept outside the repo.
 - [ ] Confirm all 2-4 members are on the team **before 5 Dec, 23:59**.
 - [ ] **3 Dec:** run the Day-1 spike: `spikes/day1_feasibility/PLAN.md`.
 - [ ] **3 Dec (parallel):** a teammate verifies `config/rules/ndrsc_drs_10_2026.yaml` line by line against the guideline PDF.
@@ -54,6 +57,8 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-03 — Lead: claimed Gemini credits (+5 bonus proof).
+- 2026-12-03 — Claude: reviewed PR #2 (PASS); wrote SPEC-003.
 - 2026-12-02 — Claude: reviewed PR #1 (PASS); wrote SPEC-002.
 - 2026-12-02 — Claude: moved to Freebuff loop; wrote SPEC-001.
 - 2026-12-02 — Claude: research, feasibility report, repo scaffold and handoff docs.
