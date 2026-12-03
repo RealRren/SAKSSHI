@@ -1,0 +1,180 @@
+import type {
+  AssessmentPayload,
+  Detail,
+  Health,
+  Inspection,
+  ObservationPayload,
+  ObservationRow,
+  Ruleset,
+} from "./types";
+
+const REVIEWER_KEY = "saakshi.reviewer";
+const API_PREFIX = "/api";
+export const EXTRACT_TIMEOUT_MS = 120_000;
+
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(status: number, detail: unknown, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function getStoredReviewer(): string {
+  return localStorage.getItem(REVIEWER_KEY) ?? "";
+}
+
+export function storeReviewer(name: string): void {
+  localStorage.setItem(REVIEWER_KEY, name.trim());
+}
+
+export function clearReviewer(): void {
+  localStorage.removeItem(REVIEWER_KEY);
+}
+
+function messageFromDetail(status: number, detail: unknown): string {
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) =>
+        item && typeof item === "object" && "msg" in item ? String((item as { msg: unknown }).msg) : "",
+      )
+      .filter(Boolean);
+    if (messages.length) return messages.join("; ");
+  }
+  if (detail && typeof detail === "object" && "message" in detail) {
+    return String((detail as { message: unknown }).message);
+  }
+  return `Request failed (${status})`;
+}
+
+type RequestOptions = RequestInit & { timeoutMs?: number };
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { timeoutMs, ...init } = options;
+  const headers = new Headers(init.headers);
+  const reviewer = getStoredReviewer();
+  if (reviewer) headers.set("X-Reviewer", reviewer);
+  const body = init.body;
+  if (typeof body === "string" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const controller = new AbortController();
+  const timer = timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let response: Response;
+  try {
+    response = await fetch(`${API_PREFIX}${path}`, { ...init, headers, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new ApiError(0, "timeout", "The request timed out.");
+    }
+    throw new ApiError(0, error, "The server could not be reached.");
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+
+  const text = await response.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = text;
+    }
+  }
+  if (!response.ok) {
+    const detail =
+      parsed && typeof parsed === "object" && "detail" in parsed
+        ? (parsed as { detail: unknown }).detail
+        : parsed;
+    throw new ApiError(response.status, detail, messageFromDetail(response.status, detail));
+  }
+  return parsed as T;
+}
+
+function json(body: unknown): RequestInit {
+  return { method: "POST", body: JSON.stringify(body) };
+}
+
+export const api = {
+  health: () => request<Health>("/health"),
+  ruleset: () => request<Ruleset>("/ruleset"),
+
+  listInspections: (status?: string) =>
+    request<Inspection[]>(`/inspections${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+
+  getInspection: (id: string) => request<Detail>(`/inspections/${encodeURIComponent(id)}`),
+
+  createInspection: (body: {
+    household_ref: string;
+    gn_division: string;
+    building_type: string;
+    language: string;
+  }) => request<Inspection>("/inspections", json(body)),
+
+  uploadClip: (id: string, component: string, file: File) => {
+    const form = new FormData();
+    form.append("component", component);
+    form.append("file", file);
+    return request<{ clip_id: number; frames: string[]; media_kind: string }>(
+      `/inspections/${encodeURIComponent(id)}/clips`,
+      { method: "POST", body: form },
+    );
+  },
+
+  extractComponent: (id: string, component: string) =>
+    request<{
+      stored: { id: number; review_status: string }[];
+      rejected: { reason: string; observation: ObservationPayload }[];
+      not_observable: string[];
+      superseded_observation_ids: number[];
+    }>(`/inspections/${encodeURIComponent(id)}/components/${encodeURIComponent(component)}/extract`, {
+      ...json({}),
+      timeoutMs: EXTRACT_TIMEOUT_MS,
+    }),
+
+  reviewObservation: (
+    observationId: number,
+    body: { action: "accept" | "edit" | "reject"; edits?: Record<string, unknown>; reason?: string },
+  ) =>
+    request<ObservationRow>(`/observations/${observationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  addObservation: (id: string, body: ObservationPayload) =>
+    request<ObservationRow>(`/inspections/${encodeURIComponent(id)}/observations`, json(body)),
+
+  saveAssessmentInput: (id: string, payload: AssessmentPayload) =>
+    request<{ payload: AssessmentPayload }>(
+      `/inspections/${encodeURIComponent(id)}/assessment-input`,
+      { method: "PUT", body: JSON.stringify(payload) },
+    ),
+
+  assess: (id: string) =>
+    request<{ assessment_id: number; result: unknown }>(
+      `/inspections/${encodeURIComponent(id)}/assess`,
+      json({}),
+    ),
+};
+
+/** Frame images need the reviewer header too, so they cannot be plain <img> URLs. */
+export function frameUrl(frameId: string): string {
+  return `${API_PREFIX}/frames/${encodeURIComponent(frameId)}`;
+}
+
+export async function fetchFrameBlob(frameId: string): Promise<Blob> {
+  const headers = new Headers();
+  const reviewer = getStoredReviewer();
+  if (reviewer) headers.set("X-Reviewer", reviewer);
+  const response = await fetch(frameUrl(frameId), { headers });
+  if (!response.ok) {
+    throw new ApiError(response.status, null, `Frame ${frameId} could not be loaded.`);
+  }
+  return response.blob();
+}

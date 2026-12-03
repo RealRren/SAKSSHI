@@ -27,7 +27,14 @@ from ..rules import AssessmentInput, evaluate, load_ruleset
 from ..schemas import COMPONENTS, Observation
 from ..store import PENDING_REVIEW_STATUSES, Store
 from ..trace import Tracer
-from .deps import get_data_dir, get_llm_client, get_store, require_reviewer
+from .deps import (
+    fake_llm_enabled,
+    get_data_dir,
+    get_llm_client,
+    get_store,
+    require_reviewer,
+)
+from .ruleset_view import build_ruleset_view
 
 router = APIRouter()
 
@@ -168,6 +175,21 @@ def _event(
     )
 
 
+# --- service metadata ----------------------------------------------------
+
+
+@router.get("/health")
+def health() -> dict[str, Any]:
+    """`fake_llm` is true only for the canned test-mode client."""
+    return {"status": "ok", "fake_llm": fake_llm_enabled()}
+
+
+@router.get("/ruleset")
+def ruleset() -> dict[str, Any]:
+    """Weights, materials, fields and statuses, all from `config/rules/*.yaml`."""
+    return build_ruleset_view()
+
+
 # --- inspections ---------------------------------------------------------
 
 
@@ -230,6 +252,7 @@ def inspection_detail(
             "metadata": json.loads(clip["metadata_json"]),
             "uploaded_at": clip["uploaded_at"],
             "frames": store.clip_frame_count(clip["id"]),
+            "frame_ids": store.frame_ids_for_clip(int(clip["id"])),
         }
         for clip in store.active_clips(inspection_id)
     ]
@@ -452,7 +475,7 @@ def extract_component(
 
     superseded = store.pending_model_observations(inspection_id, component)
     superseded_ids = [row["id"] for row in superseded]
-    store.delete_observations(superseded_ids)
+    store.supersede_observations(superseded_ids)
 
     run = run_extraction(frames, component, client, model, tracer=tracer)
 

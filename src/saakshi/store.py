@@ -113,8 +113,10 @@ REVIEW_STATUSES: tuple[str, ...] = (
     "edited",
     "rejected",
     "officer_added",
+    "superseded",
 )
 PENDING_REVIEW_STATUSES: tuple[str, ...] = ("proposed", "unverified")
+SUPERSEDED_REASON = "superseded_by_reextraction"
 
 
 def utcnow() -> str:
@@ -308,6 +310,13 @@ class Store:
         ).fetchall()
         return [dict(row) for row in rows]
 
+    def frame_ids_for_clip(self, clip_id: int) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT frame_id FROM frames WHERE clip_id = ? ORDER BY frame_id",
+            (clip_id,),
+        ).fetchall()
+        return [str(row["frame_id"]) for row in rows]
+
     def frame(self, frame_id: str) -> dict[str, Any] | None:
         return _row(
             self._conn.execute(
@@ -391,14 +400,20 @@ class Store:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def delete_observations(self, observation_ids: Sequence[int]) -> int:
+    def supersede_observations(self, observation_ids: Sequence[int]) -> int:
+        """Keep earlier pending model rows, marked superseded by a later extraction.
+
+        Nothing is deleted: the audit trail still shows what the model proposed
+        and that a re-run replaced it.
+        """
         if not observation_ids:
             return 0
         placeholders = ",".join("?" for _ in observation_ids)
         with self._conn:
             cursor = self._conn.execute(
-                f"DELETE FROM observations WHERE id IN ({placeholders})",
-                list(observation_ids),
+                "UPDATE observations SET review_status = 'superseded', review_reason = ?"
+                f" WHERE id IN ({placeholders})",
+                (SUPERSEDED_REASON, *observation_ids),
             )
         return int(cursor.rowcount)
 
@@ -563,5 +578,6 @@ class Store:
             "edited": counts.get("edited", 0),
             "officer_added": counts.get("officer_added", 0),
             "rejected": counts.get("rejected", 0),
+            "superseded": counts.get("superseded", 0),
             "flagged": int(rejected["n"]) if rejected else 0,
         }

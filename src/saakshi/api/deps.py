@@ -8,11 +8,17 @@ from typing import Iterator
 
 from fastapi import Header, HTTPException, Request
 
-from ..llm import GeminiClient, LLMClient
+from ..llm import CannedClient, GeminiClient, LLMClient
 from ..store import Store
 
 DEFAULT_DATA_DIR = "data/raw"
 REVIEWER_HEADER = "X-Reviewer"
+FAKE_LLM_ENV = "SAAKSHI_FAKE_LLM"
+
+
+def fake_llm_enabled() -> bool:
+    """`SAAKSHI_FAKE_LLM=1` swaps in canned model output. Tests and UI dev only."""
+    return os.environ.get(FAKE_LLM_ENV, "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def resolve_data_dir(explicit: str | Path | None = None) -> Path:
@@ -58,6 +64,8 @@ def require_reviewer(
 
 def get_llm_client() -> LLMClient:
     """The real model client only when GEMINI_API_KEY is set; tests override this."""
+    if fake_llm_enabled():
+        return CannedClient()
     if not (os.environ.get("GEMINI_API_KEY") or "").strip():
         raise HTTPException(
             status_code=503,

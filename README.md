@@ -57,7 +57,7 @@ python -m saakshi.cli video-timestamps --clip C.mp4 --inspection INS-001   # E4 
 `src/saakshi/api/` is a local FastAPI service that runs one inspection end to end:
 create -> upload a clip (or photos) per component -> extract + recheck -> officer
 review with an audit trail -> officer-entered assessment input -> rules engine.
-No UI (that is SPEC-004).
+The web app in `web/` drives the same flow.
 
 ```bash
 uvicorn saakshi.api.main:app --host 127.0.0.1 --port 8000
@@ -73,6 +73,43 @@ uvicorn saakshi.api.main:app --host 127.0.0.1 --port 8000
   "Final decision rests with the Divisional Valuation Committee".
 - Reviews require a `frame_viewed` event for every cited frame, and `/assess`
   refuses while any observation is still `proposed` or `unverified`.
+- A re-extract marks earlier pending model observations `superseded` instead of
+  deleting them; superseded rows stay in the detail and the audit trail, and do
+  not block `/assess`.
+- `GET /ruleset` exposes the weights, material codes, measurement fields and
+  statuses from the YAML, which is how the UI avoids hard-coding any of them.
+
+## Web app
+
+`web/` is a mobile-first React + TypeScript + Vite app for the whole flow
+(start -> dashboard -> capture -> review -> assessment input -> result). All UI
+strings are in `web/src/i18n/en.json` and `si.json`; the Sinhala file is
+machine-drafted and carries `_review_status: needs native speaker review`.
+
+Development, two processes (Vite proxies `/api` to the API):
+
+```bash
+uvicorn saakshi.api.main:app --host 127.0.0.1 --port 8000
+cd web && npm install && npm run dev      # http://127.0.0.1:5173
+```
+
+Demo, one command (build once, then serve app and API together):
+
+```bash
+cd web && npm install && npm run build && cd ..
+python -m saakshi.serve --port 8000        # http://127.0.0.1:8000
+```
+
+Test mode (canned model output, no API key, **not for the demo**):
+
+```bash
+SAAKSHI_FAKE_LLM=1 python -m saakshi.serve
+```
+
+While it is on, `/health` reports `fake_llm: true` and the app shows a red
+banner. Tests: `cd web && npm test`. Screenshots of every screen at phone width
+are in `docs/screenshots/`. `scripts/e2e_smoke.py` runs one inspection end to
+end against fake mode.
 
 ## Repo layout
 
@@ -84,6 +121,9 @@ docs/                 brief, competition rules, methodology, spec, tests, schedu
 docs/decisions/       architecture decision records (ADRs)
 docs/research/        sources and research notes
 config/rules/         official assessment rules as versioned data (no code)
+web/                  React + TypeScript + Vite app (capture, review, assess)
+scripts/              small operational scripts (fake-mode end-to-end smoke)
+docs/screenshots/     phone-width screenshots of every screen (synthetic data)
 spikes/               throwaway feasibility experiments
 data/                 evaluation data protocol (raw footage NEVER committed)
 evaluation/           benchmark results (real numbers only)
