@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,9 @@ vi.mock("../api", async (importOriginal) => {
       getInspection: vi.fn(),
       reviewObservation: vi.fn(),
       addObservation: vi.fn(),
+      listIntegrity: vi.fn(async () => ({ inspection_id: "insp-001", flags: [] })),
+      rerunIntegrity: vi.fn(async () => ({ inspection_id: "insp-001", flags: [] })),
+      acknowledgeIntegrityFlag: vi.fn(),
     },
     fetchFrameBlob: vi.fn(async () => new Blob(["frame"], { type: "image/jpeg" })),
   };
@@ -33,15 +36,46 @@ describe("review screen", () => {
     const accept = screen.getByRole("button", { name: "Accept" });
     expect(accept).toBeDisabled();
 
-    // Opening the card loads both cited frames; Accept only enables after they show.
+    // The card only shows thumbnails; they never count as views (D9).
     await user.click(screen.getByRole("button", { name: /Crack above the door/ }));
     await waitFor(() => expect(screen.getByTestId("frames-7")).toBeInTheDocument());
+    expect(accept).toBeDisabled();
+
+    // Opening each cited frame full-size through the lightbox is what enables Accept.
+    await user.click(screen.getByRole("button", { name: "insp-001-walls-0000" }));
+    const lightbox = await screen.findByTestId("lightbox");
+    await waitFor(() =>
+      expect(within(lightbox).getByRole("img", { name: "insp-001-walls-0000" })).toBeInTheDocument(),
+    );
+    await user.click(within(lightbox).getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(within(lightbox).getByRole("img", { name: "insp-001-walls-0001" })).toBeInTheDocument(),
+    );
+    await user.click(within(lightbox).getByRole("button", { name: "Close" }));
+
     await waitFor(() => expect(accept).toBeEnabled());
 
     await user.click(accept);
     await waitFor(() =>
       expect(vi.mocked(api.reviewObservation)).toHaveBeenCalledWith(7, { action: "accept" }),
     );
+  });
+
+  it("does not enable Accept when only thumbnails were loaded", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getInspection).mockResolvedValue(detail);
+
+    render(
+      <ReviewScreen inspectionId="insp-001" lang="en" ruleset={ruleset} onAssessment={() => {}} />,
+    );
+
+    await screen.findByTestId("observation-7");
+    await user.click(screen.getByRole("button", { name: /Crack above the door/ }));
+    await waitFor(() => expect(screen.getByTestId("frames-7")).toBeInTheDocument());
+
+    const frames = screen.getByTestId("frames-7");
+    await waitFor(() => expect(within(frames).getAllByRole("img")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "Accept" })).toBeDisabled();
   });
 
   it("requires a reason before rejecting", async () => {

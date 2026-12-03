@@ -7,10 +7,12 @@ type Props = {
   alt: string;
   onShown?: (frameId: string) => void;
   className?: string;
+  /** Grids and cards use the downscaled copy, which never counts as a view (D9). */
+  thumb?: boolean;
 };
 
 /** Frames need the X-Reviewer header, so they are fetched and shown from a blob URL. */
-export function FrameImage({ frameId, alt, onShown, className }: Props) {
+export function FrameImage({ frameId, alt, onShown, className, thumb = true }: Props) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const shown = useRef(onShown);
@@ -21,7 +23,7 @@ export function FrameImage({ frameId, alt, onShown, className }: Props) {
     let objectUrl: string | null = null;
     setUrl(null);
     setFailed(false);
-    fetchFrameBlob(frameId)
+    fetchFrameBlob(frameId, { thumb })
       .then((blob) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(blob);
@@ -35,7 +37,7 @@ export function FrameImage({ frameId, alt, onShown, className }: Props) {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [frameId]);
+  }, [frameId, thumb]);
 
   if (failed) {
     return <div className={`frame frame-failed ${className ?? ""}`}>!</div>;
