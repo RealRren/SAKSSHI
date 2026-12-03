@@ -11,8 +11,8 @@ Next update due: after the Day-1 spike (3 Dec)
 - Research and feasibility report: **done** (see README link).
 - Verdict: **conditional GO**, with the project reframed (below) and a go/pivot gate at the end of 4 Dec.
 - SPEC-001 spike harness: **PASS (PR #1)**, merge it. Not yet run against the live API.
-- SPEC-002 rules engine: **PASS (PR #2)**. Merge #1 then #2.
-- **SPEC-003 inspection backend issued.** Day-1 spike (lead) still pending.
+- SPEC-001, SPEC-002: merged. SPEC-003 backend: **PASS (PR #3)**, to merge.
+- **SPEC-004 web app issued.** Day-1 spike (lead) still pending; credit ends 3 Dec 22:13.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -57,6 +57,7 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-03 — Claude: merged #1 and #2; reviewed #3 (PASS); wrote SPEC-004.
 - 2026-12-03 — Lead: claimed Gemini credits (+5 bonus proof).
 - 2026-12-03 — Claude: reviewed PR #2 (PASS); wrote SPEC-003.
 - 2026-12-02 — Claude: reviewed PR #1 (PASS); wrote SPEC-002.
