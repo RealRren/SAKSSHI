@@ -24,7 +24,7 @@ from .. import PROJECT_ROOT
 from ..frames import format_timestamp
 from ..rules.loader import Ruleset
 from ..schemas import COMPONENTS
-from .translate import TRANSLATE_PROMPT_FILE, translate_descriptions
+from .translate import TRANSLATE_PROMPT_FILE, target_for, translate_descriptions
 
 UNIT_DIR = Path(__file__).resolve().parent
 I18N_DIR = UNIT_DIR / "i18n"
@@ -279,6 +279,81 @@ def _criteria(
     ]
 
 
+def _integrity_flags(
+    flags: Sequence[dict[str, Any]], parameters: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Stored flags as report rows: label, severity, explanation, status, ack."""
+    rows: list[dict[str, Any]] = []
+    for flag in flags:
+        component = flag.get("component")
+        rows.append(
+            {
+                "code": flag["code"],
+                "label": _label(
+                    parameters, f"integrity.code.{flag['code']}", flag["code"]
+                ),
+                "severity": _label(
+                    parameters,
+                    f"integrity.severity.{flag['severity']}",
+                    flag["severity"],
+                ),
+                "component_label": (
+                    _label(parameters, f"component.{component}", component)
+                    if component
+                    else ""
+                ),
+                "explanation": flag["explanation"],
+                "status": _label(
+                    parameters, f"integrity.status.{flag['status']}", flag["status"]
+                ),
+                "ack_by": flag.get("ack_by") or "",
+                "ack_reason": flag.get("ack_reason") or "",
+            }
+        )
+    return rows
+
+
+def _officer_notes(
+    notes: Sequence[dict[str, Any]], parameters: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Newest note per component; a voice note shows its machine summary only."""
+    rows: list[dict[str, Any]] = []
+    for row in notes:
+        summary: dict[str, Any] = {}
+        if row.get("summary_json"):
+            try:
+                summary = json.loads(row["summary_json"])
+            except (TypeError, ValueError):
+                summary = {}
+        machine = False
+        if row["kind"] == "typed":
+            text = (row.get("text") or "").strip()
+        else:
+            processed = bool(summary.get("intelligible")) and bool(
+                (summary.get("english_summary") or "").strip()
+            )
+            text = (
+                str(summary.get("english_summary")).strip()
+                if processed
+                else parameters.get("officer_notes.unprocessed", "")
+            )
+            machine = processed
+        if not text:
+            continue
+        rows.append(
+            {
+                "component": row["component"],
+                "label": _label(parameters, f"component.{row['component']}"),
+                "text": text,
+                "machine": machine,
+                "machine_label": parameters.get("officer_notes.machine_summary", ""),
+                "by": row["created_by"],
+                "at": _timestamps(row["created_at"]),
+            }
+        )
+    return rows
+
+
 def _timestamps(value: str | None) -> str:
     if not value:
         return ""
@@ -303,17 +378,20 @@ def build_report(
     frames: dict[str, dict[str, Any]],
     ruleset: Ruleset,
     translator: Callable[[list[str]], tuple[dict[str, str] | None, str | None]] | None = None,
+    integrity_flags: Sequence[dict[str, Any]] = (),
+    notes: Sequence[dict[str, Any]] = (),
 ) -> str:
     """Render the canonical HTML: the footer hash is still the placeholder."""
     parameters = labels(lang)
     result = assessment["result"]
+    translation_target = target_for(lang)
 
     findings = [
         row for row in observations if row["review_status"] in FINDING_STATUSES
     ]
     translations: dict[str, str] | None = None
     translation_note: str | None = None
-    if lang == "si" and findings:
+    if translation_target is not None and findings:
         if translator is not None:
             descriptions = [
                 json.loads(row["payload_json"])["description_en"] for row in findings
@@ -344,15 +422,20 @@ def build_report(
         "version": version,
         "generated_at": colombo_time(generated_at).strftime("%Y-%m-%d %H:%M"),
         "html_sha256": HASH_PLACEHOLDER,
-        "font_face_css": font_face_css() if lang == "si" else "",
+        "font_face_css": font_face_css() if translation_target is not None else "",
         "case": {
             "household_ref": inspection["household_ref"],
             "gn_division": inspection["gn_division"],
             "building_type": inspection["building_type"],
+            # SPEC-009: the building type is translated in every report language.
             "building_type_label": _label(
                 parameters,
-                f"field.{inspection['building_type']}",
-                inspection["building_type"],
+                f"building_type.{inspection['building_type']}",
+                _label(
+                    parameters,
+                    f"field.{inspection['building_type']}",
+                    inspection["building_type"],
+                ),
             ),
             "inspection_date": str(inspection["created_at"])[:10],
             "reviewers": ", ".join(reviewers),
@@ -376,6 +459,8 @@ def build_report(
         "empty_components": [group.label for group in groups if not group.findings],
         "translation_note": translation_note,
         "not_used": _not_used(observations, rejected, parameters),
+        "integrity": {"flags": _integrity_flags(integrity_flags, parameters)},
+        "officer_notes": _officer_notes(notes, parameters),
         "criteria": _criteria(parameters, result),
         "weighted": {"percent": percent if percent is not None else "—"},
         "measurements": _measurements(

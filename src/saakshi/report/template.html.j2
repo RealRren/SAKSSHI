@@ -245,7 +245,70 @@ footer.report-footer {
 
   <section>
     <h2>{{ l["integrity.heading"] }}</h2>
-    <p>{{ l["integrity.not_run"] }}</p>
+    {% if integrity.flags %}
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["integrity.check"] }}</th>
+          <th>{{ l["integrity.severity"] }}</th>
+          <th>{{ l["integrity.explanation"] }}</th>
+          <th>{{ l["integrity.status"] }}</th>
+          <th>{{ l["integrity.ack_by"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for flag in integrity.flags %}
+        <tr>
+          <td>
+            {{ flag.label }}
+            {% if flag.component_label %}<br><span class="muted">{{ flag.component_label }}</span>{% endif %}
+          </td>
+          <td>{{ flag.severity }}</td>
+          <td>{{ flag.explanation }}</td>
+          <td>
+            {{ flag.status }}
+            {% if flag.ack_reason %}<br><span class="muted">{{ flag.ack_reason }}</span>{% endif %}
+          </td>
+          <td>{{ flag.ack_by }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">{{ l["integrity.none"] }}</p>
+    {% endif %}
+    <p class="muted">{{ l["integrity.note"] }}</p>
+  </section>
+
+  <section>
+    <h2>{{ l["officer_notes.heading"] }}</h2>
+    {% if officer_notes %}
+    <table>
+      <thead>
+        <tr>
+          <th>{{ l["officer_notes.component"] }}</th>
+          <th>{{ l["officer_notes.note"] }}</th>
+          <th>{{ l["officer_notes.by"] }}</th>
+          <th>{{ l["officer_notes.at"] }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for note in officer_notes %}
+        <tr>
+          <td>{{ note.label }}</td>
+          <td>
+            {{ note.text }}
+            {% if note.machine %}<br><span class="muted">{{ note.machine_label }}</span>{% endif %}
+          </td>
+          <td>{{ note.by }}</td>
+          <td>{{ note.at }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">{{ l["officer_notes.none"] }}</p>
+    {% endif %}
   </section>
 
   <section>

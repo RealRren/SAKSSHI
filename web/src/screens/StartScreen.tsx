@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { storeReviewer } from "../api";
-import { type Lang, storeLanguage, translate } from "../i18n";
+import { LANGUAGES, type Lang, storeLanguage, translate } from "../i18n";
 
 type Props = {
   lang: Lang;
@@ -39,7 +39,7 @@ export function StartScreen({ lang, onLanguage, onStart }: Props) {
         <fieldset className="field">
           <legend>{t("start.language")}</legend>
           <div className="segmented">
-            {(["en", "si"] as Lang[]).map((option) => (
+            {LANGUAGES.map((option) => (
               <button
                 type="button"
                 key={option}

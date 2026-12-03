@@ -206,6 +206,15 @@ button:disabled {
   white-space: nowrap;
 }
 
+.chip-warning,
+.severity-warning {
+  background: #fbe3c4;
+}
+
+.thumbs figure {
+  margin: 0;
+}
+
 .obs-accepted,
 .status-criterion_met {
   background: var(--ok-bg);
@@ -398,3 +407,9 @@ a.button {
   text-decoration: none;
   font-size: 0.9rem;
 }
+
+.note-block { border-top: 1px dashed var(--line, #b9b5aa); margin-top: 3mm; padding-top: 2mm; }
+.note-block h3 { font-size: 1rem; margin: 0 0 1mm; }
+.latest-note { background: #f6f5f0; border-radius: 6px; padding: 2mm 3mm; margin-bottom: 2mm; }
+.latest-note audio { width: 100%; margin-top: 1mm; }
+.note-recorder { display: inline-flex; align-items: center; gap: 2mm; }

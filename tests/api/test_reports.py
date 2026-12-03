@@ -24,7 +24,10 @@ from saakshi.schemas import (
 
 COMPONENT = "walls"
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "assessments"
-FORBIDDEN = re.compile(r"\beligible\b|\bapproved\b|\bsafe\b|compensation amount", re.IGNORECASE)
+FORBIDDEN = re.compile(
+    r"\beligible\b|\bapproved\b|\bsafe\b|\bfraud\b|\bfake\b|compensation amount",
+    re.IGNORECASE,
+)
 FINDINGS_CUT = "Not used as findings"
 
 
@@ -191,7 +194,7 @@ def test_report_contents_hash_versions_and_events(client: TestClient, install_fa
     assert f"{inspection_id}-{COMPONENT}-0000" in html  # accepted + officer-added frame
     assert "Second B, wider crack." in html
     assert "Officer-added crack." in html
-    assert "Not run in this version" in html
+    assert "Automated similarity checks; not forensic analysis." in html
     assert "Final decision rests with the Divisional Valuation Committee" in html
 
     findings_html = html.split(FINDINGS_CUT)[0]
@@ -230,9 +233,9 @@ def test_si_report_uses_sinhala_labels_and_english_originals(
         [
             TranslationResponse(
                 items=[
-                    TranslationItem(index=1, sinhala="දෙවන A: බිත්තියේ ඉරිතැලීම."),
-                    TranslationItem(index=2, sinhala="දෙවන B: පළල් ඉරිතැලීම."),
-                    TranslationItem(index=3, sinhala="නිලධාරියා එක් කළ ඉරිතැලීම."),
+                    TranslationItem(index=1, text="දෙවන A: බිත්තියේ ඉරිතැලීම."),
+                    TranslationItem(index=2, text="දෙවන B: පළල් ඉරිතැලීම."),
+                    TranslationItem(index=3, text="නිලධාරියා එක් කළ ඉරිතැලීම."),
                 ]
             )
         ]
@@ -307,8 +310,9 @@ def test_report_listing_and_validation(client: TestClient) -> None:
     assert client.get("/inspections/missing/reports").status_code == 404
 
     inspection_id = create_inspection(client)["id"]
+    # SPEC-009: ta is a report language now; fr is still rejected.
     bad = client.post(
-        f"/inspections/{inspection_id}/reports", json={"lang": "ta"}, headers=HEADERS
+        f"/inspections/{inspection_id}/reports", json={"lang": "fr"}, headers=HEADERS
     )
     assert bad.status_code == 422
 

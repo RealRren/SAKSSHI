@@ -177,6 +177,7 @@ def test_full_flow(client: TestClient, test_clip: Path, install_fake) -> None:
         "officer_added": 0,
         "rejected": 1,
         "superseded": 0,
+        "integrity_warnings": 0,
         "flagged": 1,
     }
 
