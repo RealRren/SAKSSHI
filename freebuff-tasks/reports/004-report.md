@@ -1,6 +1,6 @@
 # Report 004: web app
 
-- Branch / PR: `task/004-web-app` / PR link added in the follow-up commit
+- Branch / PR: `task/004-web-app` / https://github.com/RealRren/SAKSSHI/pull/4
 - Status: done
 
 ## What I built (files)
