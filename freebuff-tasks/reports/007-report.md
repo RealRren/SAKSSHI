@@ -1,7 +1,7 @@
 # Report 007: evaluation runner (model + grounding metrics) + EXIF timezone fix
 
 - Branch: `task/007-evaluation-runner`
-- PR: _to be filled once opened_
+- PR: https://github.com/RealRren/SAKSSHI/pull/7 (into `main`; merge after PRs #5 and #6)
 - Base: `main` (stacked on `task/005-evidence-report` and `task/006-integrity-checks`, see deviation 1)
 - Status: done
 
