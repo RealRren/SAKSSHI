@@ -110,7 +110,12 @@
 ## Acceptance criteria (each: met / not met + evidence)
 
 - [x] CI green. Runs pytest, Vitest + build and repo hygiene: all **pass**
-      (run 47162904893: pytest 1m5s, Vitest and build 33s, repo hygiene 7s).
+      (run 47162904893 on the feature commit: pytest 1m5s, Vitest and build
+      33s, repo hygiene 7s; run 47163713714 on the merge commit `f5ea31f` that
+      brings main's claude-handoff files: pytest 14m17s — a slow runner queue,
+      not a retry — Vitest 31s, hygiene 8s). The merge commit leaves
+      `claude-handoff/` identical to `main` (no diff), so this branch does not
+      revert the lead's files.
 - [x] The report lists the files changed in `config/` and the new prompt hash:
       `config/models.yaml`, `config/eval.yaml`, `config/observation_codes.yaml`,
       hash `3bef3ca5…249f4`.
