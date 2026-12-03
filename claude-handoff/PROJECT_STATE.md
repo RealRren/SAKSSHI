@@ -1,20 +1,32 @@
 # PROJECT_STATE — Saakshi
 
-Last updated: 2026-12-02 22:50 (Asia/Colombo) by Claude (research + planning session)
-Next update due: after the Day-1 spike (3 Dec)
+Last updated: 2026-12-03 23:00 (Asia/Colombo) by Claude
+Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 > Owned by Claude (architect/reviewer). Updated after every PR review.
 > Loop: Claude writes SPEC in `freebuff-tasks/` -> Freebuff builds on `task/NNN-<slug>` + report + PR -> Claude reviews, logs in `REVIEWS.md`, updates this file, issues the next prompt.
 
 ## 1. Where we are
 
-- Research and feasibility report: **done** (see README link).
-- Verdict: **conditional GO**, with the project reframed (below) and a go/pivot gate at the end of 4 Dec.
-- SPEC-001 spike harness: **PASS (PR #1)**, merge it. Not yet run against the live API.
-- SPEC-001 to SPEC-004 merged (harness, rules, backend, web app).
-- SPEC-005 evidence report: **PASS (PR #5)**, to merge.
-- SPEC-005 to 009: **PASS**, awaiting merge (#5→#9 in order).
-- **First live Gemini run done (3 Dec, 22:07)**: pipeline works; taxonomy gap found. **SPEC-010 reliability + codes issued.** Still blocked on data: no live Gemini run and no labelled clips yet. Still missing: a real Gemini run on real clips (lead). Day-1 spike (lead) still pending; credit ends 3 Dec 22:13.
+- **Built and merged (SPEC-001 to 009):**
+  - frame harness and frame-ID grounding
+  - rules engine (10/2026 s5)
+  - FastAPI backend with audit log and D9
+  - phone web app (en/si/ta)
+  - evidence report (en/si/ta, versioned, hashed)
+  - integrity checks with an honest pHash benchmark
+  - evaluation runner
+  - README, architecture doc, CI, repo hygiene
+  - typed and voice officer notes
+- CI is green on main. Tests: 243 pytest and 22 Vitest, all offline with a canned client.
+- **First live Gemini run (3 Dec, 22:07, free-tier key), 1 wall photo:**
+  - the pipeline works end to end
+  - `gemini-3.5-flash-lite`: 1 grounded observation, recheck yes
+  - 3.8-flash and 3.6-flash returned 503; 4-argon returned 404 (replaced by 4-carbon)
+  - **Mislabel:** peeling paint and damp were coded as structural `wall_cracking_or_spalling`
+- **In progress:** SPEC-010 (retry and fallback models, non-structural codes, prompt v3). Issued; not yet started by Freebuff.
+- **Blocking:** no labelled real clips yet, so there are no real metrics. The lead is collecting photos and videos from contacts (consent message drafted 3 Dec).
+- Go/pivot gate (end of 4 Dec): both video and photos are supported, so the gate now only decides the **default capture mode** for the demo, based on the evaluation numbers.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -29,6 +41,8 @@ Next update due: after the Day-1 spike (3 Dec)
 | D8 | An unset `nbro_*` input keeps 5.III pending; officers record "no NBRO recommendation" explicitly | Honest status, no silent defaults | REVIEWS #2 |
 | D9 | An observation can't be accepted until that reviewer has opened its cited frames (enforced by the API) | Guards against officers rubber-stamping AI output | SPEC-003 |
 | D10 | Reports are HTML with print CSS and bundled Noto Sans Sinhala/Tamil; PDF via the browser's Save as PDF. No server-side PDF library | Sinhala needs complex text shaping that ReportLab can't do; WeasyPrint needs GTK on Windows | SPEC-005 |
+| D11 | Model calls retry on 429/5xx, then fall back through `config/models.yaml` chains; the model actually used is recorded | First live run: 503s on 3.8/3.6 flash | SPEC-010 |
+| D12 | Non-NBRO observation codes (surface finish, damp, roof covering, etc.) live in `config/observation_codes.yaml` and never affect rules | Live mislabel of paint/damp as structural | SPEC-010 |
 | D7 | Raw household footage never enters the public repo | Competition requires a public repo | `.gitignore`, `data/README.md` |
 
 ## 3. Open questions (owner -> answer by)
@@ -36,20 +50,28 @@ Next update due: after the Day-1 spike (3 Dec)
 | # | Question | Owner | By |
 | --- | --- | --- | --- |
 | Q7 | 10/2026 writes the tilt limit as "1/150 (0.0067)", but 1/150 = 0.00667. We use 0.0067 as written and flag it | Research | flag in submission |
-| Q2 | Build part of the project in Google Antigravity for the +5 bonus? | Lead | 3 Dec |
-| Q3 | Who on the team speaks Sinhala and who speaks Tamil (for voice notes and rating report quality)? | Team | 3 Dec |
+| Q2 | Build part of the project in Google Antigravity for the +5 bonus? (Needs a screenshot of the project in Antigravity) | Lead | **4 Dec** |
+| Q3 | Who on the team speaks Sinhala and who speaks Tamil? Needed to review `si.json`/`ta.json` and rate voice and translation | Team | **4 Dec** |
 | Q4 | Can we reach one GN or Divisional Secretariat Technical Officer for a 15-min report review? | Team | 5 Dec |
 | Q5 | Does "65% of the entire structure" (10/2026 s5.I) mean the value-weighted % in s5.V? (Unresolved in the text) | Research | flag in submission |
 | Q6 | Content of NDRSC/02/04/10 (6 Jan and 14 Jan 2026), Sinhala scanned PDF, not yet read | Sinhala reader | 5 Dec |
 
 ## 4. Next actions (in order)
 
-- [x] Gemini credits claimed 3 Dec 10:04 (project `gdp-event-mkxtvf`, credit ends 3 Dec 22:13). Proof screenshot kept outside the repo.
-- [ ] Confirm all 2-4 members are on the team **before 5 Dec, 23:59**.
-- [ ] **3 Dec:** run the Day-1 spike: `spikes/day1_feasibility/PLAN.md`.
-- [ ] **3 Dec (parallel):** a teammate verifies `config/rules/ndrsc_drs_10_2026.yaml` line by line against the guideline PDF.
-- [ ] **3-6 Dec:** film and label the eval set: `data/README.md`.
-- [ ] **End of 4 Dec:** go/pivot gate (criteria in `docs/03_MVP_SPEC.md` section 5).
+- [x] Gemini credits claimed 3 Dec (+5 bonus; proof screenshot kept outside the repo).
+- [x] First live Gemini run (1 photo).
+- [ ] **Lead, now:** in F:\SAKSSHI run `git checkout config/models.yaml` (undo the temporary flash-lite edit), `git checkout main`, `git pull`, then give Freebuff SPEC-010.
+- [ ] **Before 5 Dec 23:59:** confirm all 2–4 team members are registered (teams lock).
+- [ ] **4 Dec, ~10 AM:** claim the day's credit again and create a key **in the event project** (paid tier; don't send real household footage through the free key).
+- [ ] **4–6 Dec:** collect 20–30 clips or photos with consent (store in `F:\clips`, never in the repo); include undamaged negatives; two people label them per `data/README.md` and `evaluation/labels/`.
+- [ ] A teammate verifies `config/rules/ndrsc_drs_10_2026.yaml` line by line against the guideline PDF.
+- [ ] After SPEC-010 merges: `python -m saakshi.eval run` on the labelled set → `evaluation/RESULTS.md`; Claude tunes the prompt from the failures.
+- [ ] Native speakers review the si/ta strings; Q4 GN/TO 15-min review if possible.
+- [ ] **7 Dec feature freeze → 8–9 Dec** demo video (3 min or less) + submission template → **10 Dec** make the repo public (run `scripts/repo_hygiene.py` first) and submit.
+
+## Local-only items on the lead's PC (not in git)
+- `F:\SAKSSHI\live.cmd`: one-command live extract + recheck (excluded via `.git/info/exclude`). Needs `setx GEMINI_API_KEY ...` once.
+- The free-tier key was pasted in chat on 3 Dec → **rotate it after the competition.**
 
 ## 5. Key facts (verified 2 Dec 2026)
 
@@ -60,6 +82,8 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-03 — Claude: rewrote PROJECT_STATE (clean status, next actions, D11/D12).
+- 2026-12-03 — Claude: merged #5 and #9 (contains #6-#8).
 - 2026-12-03 — Lead+Claude: first live run; Claude wrote SPEC-010.
 - 2026-12-03 — Claude: reviewed #9 (PASS).
 - 2026-12-03 — Claude: wrote SPEC-009.
