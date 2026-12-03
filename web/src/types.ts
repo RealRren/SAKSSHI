@@ -187,6 +187,8 @@ export type Ruleset = {
   allowed_outputs: string[];
   components: string[];
   indicator_codes: string[];
+  /** Recorded as evidence only; never read by the rules engine (SPEC-010). */
+  non_indicator_codes?: string[];
   weights_advisory: boolean;
   weights: Record<string, WeightEntry[]>;
   weight_input: string;

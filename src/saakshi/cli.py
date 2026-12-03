@@ -12,7 +12,15 @@ from . import SaakshiError, load_prompt
 from .extract import EXTRACT_PROMPT_FILE, ExtractionRun, run_extraction
 from .frames import Frame, extract_frames, file_sha256
 from .grounding import RECHECK_PROMPT_FILE, recheck
-from .llm import FilePart, GeminiClient, TextPart, load_models, mime_for
+from .llm import (
+    FallbackClient,
+    FilePart,
+    GeminiClient,
+    TextPart,
+    load_model_chains,
+    mime_for,
+    resolve_model_chain,
+)
 from .rules import AssessmentInput, evaluate, load_ruleset
 from .schemas import COMPONENTS, VoiceResult, VideoTimestampsResponse
 from .trace import Tracer
@@ -32,6 +40,11 @@ def _component_dir(inspection_id: str, component: str) -> Path:
     return RUNS_DIR / inspection_id / component
 
 
+def _client() -> FallbackClient:
+    """The real client with the config's retry/fallback chains (SPEC-010)."""
+    return FallbackClient(GeminiClient(), load_model_chains())
+
+
 def _read_json(path: Path) -> Any:
     if not path.is_file():
         raise SaakshiError(f"missing {path}; run the earlier command first")
@@ -47,38 +60,42 @@ def cmd_frames(args: argparse.Namespace) -> int:
 
 
 def cmd_extract(args: argparse.Namespace) -> int:
-    models = load_models()
-    model = args.model or models["extraction"]
+    client = _client()
+    model = resolve_model_chain(args.model, "extraction", client.chains)
     out_dir = _component_dir(args.inspection, args.component)
     frames = extract_frames(args.clip, out_dir, args.inspection, args.component, args.fps)
-    client = GeminiClient()
     run = run_extraction(frames, args.component, client, model)
     path = _write_json(out_dir / "extraction.json", run.model_dump(mode="json"))
     print(
         f"{len(run.observations)} grounded / {len(run.rejected)} rejected observations, "
-        f"{len(run.sent_frame_ids)} of {len(frames)} frames sent, model={model} -> {path}"
+        f"{len(run.sent_frame_ids)} of {len(frames)} frames sent, "
+        f"model={run.model} (requested {model}) -> {path}"
     )
     return 0
 
 
 def cmd_recheck(args: argparse.Namespace) -> int:
-    models = load_models()
     out_dir = _component_dir(args.inspection, args.component)
     run = ExtractionRun.model_validate(_read_json(out_dir / "extraction.json"))
     index = _read_json(out_dir / "frames_index.json")
     frames = [Frame(**item) for item in index["frames"]]
     frames_by_id = {frame.frame_id: frame for frame in frames}
 
-    client = GeminiClient()
-    model = models["extraction"]
+    client = _client()
+    model = resolve_model_chain(args.model, "recheck", client.chains)
     tracer = Tracer(args.inspection, TRACES_DIR, RECHECK_PROMPT_FILE)
     results: list[dict[str, Any]] = []
+    models_used: list[str] = []
     for observation in run.observations:
         result = recheck(observation, frames_by_id, client, model, tracer=tracer)
+        used = tracer.last_model or str(model)
+        if used not in models_used:
+            models_used.append(used)
         results.append(
             {
                 "observation": observation.model_dump(mode="json"),
                 "recheck": result.model_dump(mode="json"),
+                "model": used,
             }
         )
     path = _write_json(
@@ -86,7 +103,8 @@ def cmd_recheck(args: argparse.Namespace) -> int:
         {
             "inspection_id": args.inspection,
             "component": args.component,
-            "model": model,
+            "model": str(model),
+            "models_used": models_used,
             "results": results,
         },
     )
@@ -104,18 +122,17 @@ def cmd_voice(args: argparse.Namespace) -> int:
     audio = Path(args.audio)
     if not audio.is_file():
         raise SaakshiError(f"audio not found: {audio}")
-    models = load_models()
     prompt_text = load_prompt("voice_v1.md") + (
         f"\n\nExpected language: {args.lang} (si = Sinhala, ta = Tamil)."
     )
     tracer = Tracer(args.inspection, TRACES_DIR, "prompts/voice_v1.md", prompt_text)
-    client = GeminiClient()
+    client = _client()
     parts = [TextPart(prompt_text), FilePart(audio.read_bytes(), mime_for(audio))]
     result = tracer.call(
         client,
         parts,
         VoiceResult,
-        models["voice"],
+        resolve_model_chain(None, "voice", client.chains),
         input_file_sha256=file_sha256(audio),
     )
     path = _write_json(RUNS_DIR / args.inspection / "voice.json", result.model_dump(mode="json"))
@@ -137,16 +154,15 @@ def cmd_video_timestamps(args: argparse.Namespace) -> int:
             f"clip is {size / 1024 / 1024:.1f} MB; inline video is limited to "
             f"{MAX_INLINE_VIDEO_BYTES // 1024 // 1024} MB. Use a shorter clip."
         )
-    models = load_models()
     prompt_text = load_prompt("video_timestamps_v1.md")
     tracer = Tracer(args.inspection, TRACES_DIR, "prompts/video_timestamps_v1.md", prompt_text)
-    client = GeminiClient()
+    client = _client()
     parts = [TextPart(prompt_text), FilePart(clip.read_bytes(), mime_for(clip))]
     result = tracer.call(
         client,
         parts,
         VideoTimestampsResponse,
-        models["extraction"],
+        resolve_model_chain(None, "extraction", client.chains),
         input_file_sha256=file_sha256(clip),
     )
     path = _write_json(
@@ -199,6 +215,11 @@ def build_parser() -> argparse.ArgumentParser:
     recheck_cmd = sub.add_parser("recheck", help="re-check every grounded observation")
     recheck_cmd.add_argument("--inspection", required=True)
     recheck_cmd.add_argument("--component", required=True, choices=COMPONENTS)
+    recheck_cmd.add_argument(
+        "--model",
+        default=None,
+        help="config role (recheck, extraction, ...) or a model name; default: recheck",
+    )
     recheck_cmd.set_defaults(func=cmd_recheck)
 
     voice = sub.add_parser("voice", help="voice note -> English summary + key terms (E5)")

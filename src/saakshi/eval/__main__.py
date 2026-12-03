@@ -11,7 +11,14 @@ from pathlib import Path
 from typing import Sequence
 
 from .. import SaakshiError
-from ..llm import CannedClient, GeminiClient, LLMClient
+from ..extract import DEFAULT_EXTRACT_PROMPT, EXTRACT_PROMPTS
+from ..llm import (
+    CannedClient,
+    FallbackClient,
+    GeminiClient,
+    LLMClient,
+    load_model_chains,
+)
 from .agreement import agreement_metrics
 from .matching import format_ratio
 from .report import write_results
@@ -23,9 +30,12 @@ FAKE_ENV = "SAAKSHI_FAKE_LLM"
 
 
 def _client() -> LLMClient:
+    """The configured client, always wrapped with retry/fallback (SPEC-010)."""
     if os.environ.get(FAKE_ENV, "").strip().lower() in ("1", "true", "yes", "on"):
-        return CannedClient()
-    return GeminiClient()
+        inner: LLMClient = CannedClient()
+    else:
+        inner = GeminiClient()
+    return FallbackClient(inner, load_model_chains())
 
 
 def _timestamp() -> str:
@@ -43,7 +53,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         runs=args.runs,
         out_dir=out_dir,
         reuse_cache=args.reuse_cache,
-        prompt=args.prompt,
+        prompt=args.prompt or DEFAULT_EXTRACT_PROMPT,
     )
     overall = metrics["overall"]
     print(
@@ -99,9 +109,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--reuse-cache", action="store_true", help="replay stored responses only")
     run.add_argument(
         "--prompt",
-        choices=("extract_v1", "extract_v2"),
-        default="extract_v2",
-        help="extraction prompt version (v2 includes the label's officer note, if any)",
+        choices=tuple(sorted(EXTRACT_PROMPTS)),
+        default=None,
+        help=(
+            "extraction prompt version (default: config/eval.yaml prompt); "
+            "v2/v3 include the label's officer note, if any"
+        ),
     )
     run.set_defaults(func=cmd_run)
 

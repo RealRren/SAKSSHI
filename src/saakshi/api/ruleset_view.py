@@ -10,7 +10,7 @@ from typing import Any
 
 from ..rules import load_ruleset
 from ..rules.models import COMPUTED_INPUTS, PERMANENT_MATERIAL
-from ..schemas import COMPONENTS, allowed_indicator_codes
+from ..schemas import COMPONENTS, allowed_indicator_codes, non_indicator_codes
 
 WEIGHT_INPUT = "component_damage_percent"
 
@@ -107,6 +107,8 @@ def build_ruleset_view() -> dict[str, Any]:
         "allowed_outputs": list(ruleset.allowed_outputs),
         "components": list(COMPONENTS),
         "indicator_codes": list(allowed_indicator_codes()),
+        # Recorded as evidence; never read by the rules engine (SPEC-010).
+        "non_indicator_codes": list(non_indicator_codes()),
         "weights_advisory": ruleset.weights_advisory,
         "weights": weights,
         "weight_input": WEIGHT_INPUT,

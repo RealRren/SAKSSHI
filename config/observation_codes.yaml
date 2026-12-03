@@ -1,0 +1,40 @@
+# Observation codes that are NOT NDRSC guideline indicators (SPEC-010).
+#
+# These codes are recorded as evidence, with the same frame-ID grounding as any
+# other observation, but they are deliberately separate from
+# config/rules/ndrsc_drs_10_2026.yaml: the rules engine never reads this file, so
+# no code here can satisfy, change or unblock any criterion in section 5.
+#
+# Labels are shown in the evidence report. si/ta were written by the same machine
+# translation pass as the rest of the report and need a native speaker check.
+non_indicator_codes:
+  - code: surface_finish_damage
+    labels:
+      en: Peeling paint, flaking or loose plaster finish (no crack in masonry or concrete visible)
+      si: තීන්ත ගැලීම, ප්ලාස්ටර් ගැලීම හෝ ලිහිල් වීම (ගඩොල් හෝ කොන්ක්‍රීට් මත පැලුමක් නොපෙනේ)
+      ta: பெயிண்ட் உரிதல், பிளாஸ்டர் உதிர்தல் அல்லது தளர்வு (செங்கல் அல்லது கான்கிரீட்டில் விரிசல் தெரியவில்லை)
+  - code: damp_or_water_staining
+    labels:
+      en: Damp patches, mould, or tide/water lines
+      si: තෙත් පැල්ලම්, දිලීර හෝ ජල රේඛා
+      ta: ஈரப்பசைத் திட்டுகள், பூஞ்சை அல்லது நீர் கோடுகள்
+  - code: flood_debris_or_silt
+    labels:
+      en: Flood debris or silt left against the building
+      si: ගොඩනැගිල්ල අසල රැඳී ඇති ගංවතුර අපද්‍රව්‍ය හෝ මඩ
+      ta: கட்டிடத்தை ஒட்டி எஞ்சிய வெள்ளக் கழிவுகள் அல்லது வண்டல்
+  - code: roof_covering_damage
+    labels:
+      en: Missing or broken roof sheets or tiles (no structural frame damage visible)
+      si: වහල තහඩු හෝ උළු අතුරුදහන් හෝ කැඩී ඇත (ව්‍යුහාත්මක රාමුවට හානියක් නොපෙනේ)
+      ta: கூரைத் தகடுகள் அல்லது ஓடுகள் இல்லாமல் அல்லது உடைந்துள்ளன (கட்டமைப்புச் சட்டத்தில் சேதம் தெரியவில்லை)
+  - code: door_or_window_damage
+    labels:
+      en: Broken door or window leaf, glass or frame (not jamming)
+      si: දොර හෝ ජනේල පත්‍රය, වීදුරු හෝ රාමුව කැඩී ඇත (තද වීම නොවේ)
+      ta: கதவு அல்லது ஜன்னல் இலை, கண்ணாடி அல்லது சட்டம் உடைந்துள்ளது (இறுக்கம் அல்ல)
+  - code: electrical_fixture_damage
+    labels:
+      en: Damaged switch, socket, light fitting or wiring
+      si: ස්විචය, සොකට්, ආලෝක සවිකිරීම හෝ රැහැන් හානියට පත්ව ඇත
+      ta: சுவிட்ச், சாக்கெட், விளக்குப் பொருத்தம் அல்லது வயரிங் சேதம்
