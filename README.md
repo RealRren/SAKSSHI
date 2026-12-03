@@ -111,6 +111,21 @@ banner. Tests: `cd web && npm test`. Screenshots of every screen at phone width
 are in `docs/screenshots/`. `scripts/e2e_smoke.py` runs one inspection end to
 end against fake mode.
 
+### Evidence report
+
+The Result screen generates the committee evidence pack. `POST
+/inspections/{id}/reports` with `{"lang": "si"|"en"}` renders a deterministic
+A4 HTML report from stored data (Jinja2 template in `src/saakshi/report/`) and
+stores it immutably in the `reports` table; regenerating creates the next
+version. `GET /reports/{id}` returns the stored HTML exactly as stored, and the
+browser's "Save as PDF" is the PDF route. Report labels live in
+`src/saakshi/report/i18n/{en,si}.json`, and every cited frame is inlined as a
+320 px data URI so the file is self-contained. For `si`, observation
+descriptions are translated in one traced, batched Gemini call and printed above
+the English original; a failed translation never blocks the report. Noto Sans
+Sinhala and Noto Sans Tamil (OFL) are bundled in `web/public/fonts/` and inlined
+into Sinhala reports, so they render offline.
+
 ## Repo layout
 
 ```

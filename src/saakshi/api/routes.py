@@ -10,12 +10,13 @@ import hashlib
 import json
 import re
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 import imagehash
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -23,6 +24,14 @@ from ..extract import EXTRACT_PROMPT_FILE, render_extract_prompt, run_extraction
 from ..frames import Frame, extract_frames, file_sha256
 from ..grounding import recheck, validate_frame_ids
 from ..llm import LLMClient, load_models
+from ..report import (
+    COLOMBO,
+    FINDING_STATUSES,
+    build_report,
+    finalize_html,
+    translate_descriptions,
+)
+from ..report.translate import TRANSLATE_PROMPT_FILE
 from ..rules import AssessmentInput, evaluate, load_ruleset
 from ..schemas import COMPONENTS, Observation
 from ..store import PENDING_REVIEW_STATUSES, Store
@@ -31,6 +40,7 @@ from .deps import (
     fake_llm_enabled,
     get_data_dir,
     get_llm_client,
+    get_optional_llm_client,
     get_store,
     require_reviewer,
 )
@@ -48,6 +58,7 @@ IMAGE_TYPES = {"image/jpeg": ".jpg", "image/png": ".png"}
 VIDEO_TYPES = {"video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm"}
 
 MAX_IMAGES_PER_COMPONENT = 10
+THUMB_MAX_PX = 320
 
 
 class InspectionCreate(BaseModel):
@@ -143,6 +154,24 @@ def _check_views(
                 "missing_frame_ids": missing,
             },
         )
+
+
+def _thumbnail(data_dir: Path, frame_sha256: str, path: Path) -> bytes:
+    """Downscaled JPEG (longest side 320 px), cached by file hash; never logs a view.
+
+    The cache key is the file hash, not the frame ID: replacing a clip reuses the
+    same frame IDs with new pixels.
+    """
+    cache_dir = data_dir / "thumbs"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cached = cache_dir / f"{str(frame_sha256)[:32]}.jpg"
+    if cached.is_file():
+        return cached.read_bytes()
+    with Image.open(path) as image:
+        image = image.convert("RGB")
+        image.thumbnail((THUMB_MAX_PX, THUMB_MAX_PX), Image.Resampling.LANCZOS)
+        image.save(cached, "JPEG", quality=80)
+    return cached.read_bytes()
 
 
 def _component_frames(store: Store, inspection_id: str, component: str) -> list[str]:
@@ -539,15 +568,25 @@ def extract_component(
 @router.get("/frames/{frame_id}")
 def get_frame(
     frame_id: str,
+    thumb: bool = Query(
+        default=False,
+        description="Downscaled JPEG (longest side 320 px); does not count as a view",
+    ),
     reviewer: str = Depends(require_reviewer),
     store: Store = Depends(get_store),
-) -> FileResponse:
+    data_dir: Path = Depends(get_data_dir),
+) -> Response:
+    """D9: thumbnails never log `frame_viewed`; only the full-size view does."""
     frame = store.frame(frame_id)
     if frame is None:
         raise HTTPException(status_code=404, detail=f"frame not found: {frame_id}")
     path = Path(frame["path"])
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"frame file missing: {frame_id}")
+    if thumb:
+        return Response(
+            content=_thumbnail(data_dir, str(frame["sha256"]), path), media_type="image/jpeg"
+        )
     inspection_id = store.clip_inspection_id(int(frame["clip_id"])) or ""
     _event(
         store,
@@ -682,6 +721,146 @@ def add_officer_observation(
     )
     updated = store.observation(observation_id)
     return _observation_view(updated)  # type: ignore[arg-type]
+
+
+# --- evidence report -------------------------------------------------------
+
+
+class ReportCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lang: Literal["si", "en"]
+
+
+@router.post("/inspections/{inspection_id}/reports", status_code=201)
+def create_report(
+    inspection_id: str,
+    body: ReportCreate,
+    reviewer: str = Depends(require_reviewer),
+    store: Store = Depends(get_store),
+    client: LLMClient | None = Depends(get_optional_llm_client),
+    data_dir: Path = Depends(get_data_dir),
+) -> dict[str, Any]:
+    """Render and store one immutable report version; 409 until the review is done."""
+    _require_inspection(store, inspection_id)
+    observations = store.observations(inspection_id)
+    pending = [
+        {"id": row["id"], "review_status": row["review_status"]}
+        for row in observations
+        if row["review_status"] in PENDING_REVIEW_STATUSES
+    ]
+    if pending:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "every observation must be reviewed before a report",
+                "pending": pending,
+            },
+        )
+    assessment = store.latest_assessment(inspection_id)
+    if assessment is None:
+        raise HTTPException(
+            status_code=409,
+            detail="no assessment snapshot yet; run POST /inspections/{id}/assess first",
+        )
+
+    ruleset = load_ruleset()
+    frames: dict[str, dict[str, Any]] = {}
+    for row in observations:
+        if row["review_status"] not in FINDING_STATUSES:
+            continue
+        for frame_id in _payload(row).get("frame_ids", []):
+            if frame_id in frames:
+                continue
+            frame = store.frame(frame_id)
+            if frame is not None:
+                frames[frame_id] = frame
+
+    translator = None
+    if body.lang == "si" and client is not None:
+        model = load_models()["translation"]
+        tracer = Tracer(
+            inspection_id,
+            directory=data_dir / "traces",
+            prompt_file=TRANSLATE_PROMPT_FILE,
+        )
+
+        def translator(descriptions: list[str]) -> tuple[dict[str, str] | None, str | None]:
+            return translate_descriptions(
+                descriptions, client=client, model=model, tracer=tracer
+            )
+
+    version = store.next_report_version(inspection_id)
+    report_ref = f"{inspection_id}-R{version:02d}"
+    canonical = build_report(
+        report_ref=report_ref,
+        version=version,
+        lang=body.lang,
+        generated_at=datetime.now(COLOMBO),
+        inspection=store.get_inspection(inspection_id),  # type: ignore[arg-type]
+        observations=observations,
+        rejected=store.rejected(inspection_id),
+        assessment=assessment,
+        assessment_input=store.get_assessment_input(inspection_id),
+        frames=frames,
+        ruleset=ruleset,
+        translator=translator,
+    )
+    html, html_sha256 = finalize_html(canonical)
+    report_id = store.add_report(
+        inspection_id=inspection_id,
+        report_ref=report_ref,
+        version=version,
+        lang=body.lang,
+        assessment_id=int(assessment["id"]),
+        html=html,
+        html_sha256=html_sha256,
+        created_by=reviewer,
+    )
+    stored = store.report(report_id)
+    _event(
+        store,
+        inspection_id,
+        reviewer,
+        "report_generated",
+        target=f"report:{report_id}",
+        after={
+            "report_id": report_id,
+            "report_ref": report_ref,
+            "version": version,
+            "lang": body.lang,
+            "assessment_id": int(assessment["id"]),
+            "html_sha256": html_sha256,
+        },
+    )
+    assert stored is not None
+    return {
+        "id": report_id,
+        "report_ref": report_ref,
+        "version": version,
+        "lang": body.lang,
+        "assessment_id": int(assessment["id"]),
+        "html_sha256": html_sha256,
+        "created_by": reviewer,
+        "created_at": stored["created_at"],
+    }
+
+
+@router.get("/inspections/{inspection_id}/reports")
+def list_reports(
+    inspection_id: str, store: Store = Depends(get_store)
+) -> list[dict[str, Any]]:
+    _require_inspection(store, inspection_id)
+    return store.reports(inspection_id)
+
+
+@router.get("/reports/{report_id}")
+def report_html(report_id: int, store: Store = Depends(get_store)) -> HTMLResponse:
+    """The stored HTML, exactly as stored; no reviewer header (a printable link)."""
+    report = store.report(report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail=f"report not found: {report_id}")
+    return HTMLResponse(content=str(report["html"]), media_type="text/html; charset=utf-8")
 
 
 # --- assessment ----------------------------------------------------------

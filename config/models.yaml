@@ -2,6 +2,8 @@
 # extraction: frame -> observations (E1, E2, E3, E7)
 # comparison: E6 model comparison
 # voice:      Sinhala/Tamil voice notes (E5)
+# translation: observation descriptions -> Sinhala, for the evidence report (D10)
 extraction: gemini-3.8-flash
 comparison: gemini-4-argon
 voice: gemini-3.8-flash
+translation: gemini-3.8-flash
