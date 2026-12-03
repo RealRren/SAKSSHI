@@ -1,0 +1,80 @@
+"""Shared FastAPI dependencies: data directory, store, reviewer header, model client."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Iterator
+
+from fastapi import Header, HTTPException, Request
+
+from ..llm import CannedClient, GeminiClient, LLMClient
+from ..store import Store
+
+DEFAULT_DATA_DIR = "data/raw"
+REVIEWER_HEADER = "X-Reviewer"
+FAKE_LLM_ENV = "SAAKSHI_FAKE_LLM"
+
+
+def fake_llm_enabled() -> bool:
+    """`SAAKSHI_FAKE_LLM=1` swaps in canned model output. Tests and UI dev only."""
+    return os.environ.get(FAKE_LLM_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def resolve_data_dir(explicit: str | Path | None = None) -> Path:
+    """`SAAKSHI_DATA_DIR` (default `./data/raw`) holds the SQLite file and media."""
+    if explicit is not None:
+        path = Path(explicit)
+    else:
+        path = Path(os.environ.get("SAAKSHI_DATA_DIR") or DEFAULT_DATA_DIR)
+    path = path.resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def get_data_dir(request: Request) -> Path:
+    return request.app.state.data_dir
+
+
+def get_store(request: Request) -> Iterator[Store]:
+    """One SQLite connection per request; closed when the response is done."""
+    store = Store(request.app.state.data_dir / "saakshi.db")
+    try:
+        yield store
+    finally:
+        store.close()
+
+
+def require_reviewer(
+    x_reviewer: str | None = Header(
+        default=None,
+        alias=REVIEWER_HEADER,
+        description="Prototype identity. Not real authentication.",
+    ),
+) -> str:
+    """Every write and frame view needs a reviewer identity."""
+    reviewer = (x_reviewer or "").strip()
+    if not reviewer:
+        raise HTTPException(
+            status_code=401,
+            detail=f"{REVIEWER_HEADER} header is required (prototype identity, not authentication)",
+        )
+    return reviewer
+
+
+def get_llm_client() -> LLMClient:
+    """The real model client only when GEMINI_API_KEY is set; tests override this."""
+    if fake_llm_enabled():
+        return CannedClient()
+    if not (os.environ.get("GEMINI_API_KEY") or "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "GEMINI_API_KEY is not set. Set the GEMINI_API_KEY environment variable "
+                "to run extraction."
+            ),
+        )
+    try:
+        return GeminiClient()
+    except Exception as exc:  # pragma: no cover - configuration failure
+        raise HTTPException(status_code=503, detail=str(exc)) from exc

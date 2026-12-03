@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, Sequence, TypeVar
@@ -135,6 +136,71 @@ class GeminiClient:
                 f"Gemini response did not match {schema.__name__} (model={model}): {exc}"
             ) from exc
         raise LLMError(f"Gemini returned no parsable content for {schema.__name__} (model={model})")
+
+
+FRAME_LABEL_RE = re.compile(r"^FRAME (\S+) t=")
+
+
+class CannedClient:
+    """Canned answers for `SAAKSHI_FAKE_LLM=1` (tests and UI development only).
+
+    It reads the frame IDs the pipeline labelled in the request and always cites
+    the first one, so the demo screens have something grounded to show. It also
+    cites one frame that was never sent, so the evidence-check rejection path is
+    visible. No network call, no key, never used for real footage.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def generate_structured(
+        self, parts: Sequence[Part], schema: type[TModel], model: str
+    ) -> tuple[str, TModel]:
+        from .schemas import ExtractionResponse, Observation, RecheckResult
+
+        self.calls.append({"parts": list(parts), "schema": schema, "model": model})
+        if schema is RecheckResult:
+            result = RecheckResult(
+                supported="yes",
+                reason="CANNED RESPONSE: the cited frame appears to show the described damage.",
+            )
+            return json.dumps(result.model_dump(mode="json")), result  # type: ignore[return-value]
+
+        frame_ids = [
+            match.group(1)
+            for part in parts
+            if isinstance(part, TextPart)
+            for match in [FRAME_LABEL_RE.match(part.text)]
+            if match is not None
+        ]
+        if not frame_ids:
+            raise LLMError("CannedClient found no frame labels in the request")
+        first = frame_ids[0]
+        prefix, component, idx = first.rsplit("-", 2)
+        observations = [
+            Observation(
+                component=component,  # type: ignore[arg-type]
+                indicator_code="wall_cracking_or_spalling",
+                description_en="CANNED: cracking visible near the cited frame.",
+                frame_ids=[first],
+                visibility="visible",
+                confidence="low",
+            ),
+            Observation(
+                component=component,  # type: ignore[arg-type]
+                indicator_code="visible_foundation_cracks",
+                description_en="CANNED: ungrounded claim, must be rejected by the evidence check.",
+                frame_ids=[f"{prefix}-{component}-{int(idx) + 900:04d}"],
+                visibility="visible",
+                confidence="low",
+            ),
+        ]
+        parsed = ExtractionResponse(
+            observations=observations,
+            not_observable=["measurements"],
+            notes="CANNED RESPONSE (SAAKSHI_FAKE_LLM=1); no model was called.",
+        )
+        return json.dumps(parsed.model_dump(mode="json")), parsed  # type: ignore[return-value]
 
 
 class FakeClient:

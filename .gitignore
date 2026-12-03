@@ -17,6 +17,7 @@ __pycache__/
 *.egg-info/
 .venv/
 node_modules/
+web/dist/
 .pytest_cache/
 # traces may contain transcripts of household voice notes
 traces/private/
