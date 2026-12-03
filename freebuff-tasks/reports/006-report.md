@@ -1,7 +1,7 @@
 # Report 006: integrity checks (flags, benchmark, report section)
 
 - Branch: `task/006-integrity-checks`
-- PR: _to be filled once opened_
+- PR: https://github.com/RealRren/SAKSSHI/pull/6 (into `main`; merge after PR #5)
 - Base: `main` (stacked on `task/005-evidence-report`, see deviation 1)
 - Status: done
 
