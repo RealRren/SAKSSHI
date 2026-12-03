@@ -1,7 +1,7 @@
 # Report 008: submission readiness (README, architecture, setup, repo hygiene)
 
 - Branch: `task/008-submission-readiness`
-- PR: _to be filled once opened_
+- PR: https://github.com/RealRren/SAKSSHI/pull/8 (into `main`; merge after PRs #5, #6 and #7)
 - Base: `main` (stacked on `task/007-evaluation-runner`, see deviation 1)
 - Status: done
 
@@ -92,6 +92,14 @@ that rejection tests feed to the API and the web client. They are exempted by
 exact blob SHA with a printed reason, not by path, so an edited or new file (new
 SHA) is scanned normally.
 
+### CI
+
+[Run 47123094568](https://github.com/RealRren/SAKSSHI/actions/runs/47123094568) on
+this branch: `pytest`, `Vitest and build` and `repo hygiene` all **success**.
+The only annotations are GitHub's Node 20 deprecation notices for the action
+runtimes themselves (`actions/checkout`, `actions/setup-node`); the project still
+targets Node 20 in `setup-node`, as the workflow says.
+
 ### README quick start on a fresh clone
 
 Cloned the branch into a temp directory and followed the quick start:
@@ -114,7 +122,7 @@ Windows can resolve to the Microsoft Store stub).
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
-| CI green on the PR (link it) | _to be confirmed after the push_ | workflow above; run link added below |
+| CI green on the PR (link it) | met | [run 47123094568](https://github.com/RealRren/SAKSSHI/actions/runs/47123094568): pytest, Vitest+build and repo hygiene all `success` |
 | `repo_hygiene.py` clean on the full history, or every finding listed with a proposed fix | met, with two documented synthetic exceptions | output above; exception list in `scripts/repo_hygiene.py` |
 | README quick start followed on a fresh clone; any failing step noted | met | fresh-clone run above (both scripts, HTTP checks); no step failed |
 | No new features, no code changes beyond scripts/CI unless a quick-start step is broken | met | only `README.md`, `docs/04_ARCHITECTURE.md`, `docs/architecture.png`, `LICENSE`, `scripts/`, `.github/` changed |
@@ -154,9 +162,9 @@ Windows can resolve to the Microsoft Store stub).
 
 ## Open questions / risks
 
-- **CI has not run yet.** It only starts on push; if a Linux-only difference
-  appears (for example a test that relies on Windows paths), it will be fixed on
-  this branch before the PR is reported green.
+- **CI is green on the push and PR runs**, including the full-history hygiene
+  scan; the workflow has not yet been run on a fork or with a cold npm cache
+  beyond GitHub's own cache.
 - **The README depends on the stacked PRs.** Until #5–#7 merge, the branch's own
   README links describe code that `main` does not have yet.
 - **No real model run** is recorded anywhere, and the README says so; the lead's
