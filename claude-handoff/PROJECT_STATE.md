@@ -11,8 +11,8 @@ Next update due: after the Day-1 spike (3 Dec)
 - Research and feasibility report: **done** (see README link).
 - Verdict: **conditional GO**, with the project reframed (below) and a go/pivot gate at the end of 4 Dec.
 - SPEC-001 spike harness: **PASS (PR #1)**, merge it. Not yet run against the live API.
-- SPEC-001, SPEC-002: merged. SPEC-003 backend: **PASS (PR #3)**, to merge.
-- **SPEC-004 web app issued.** Day-1 spike (lead) still pending; credit ends 3 Dec 22:13.
+- SPEC-001 to SPEC-004 merged (harness, rules, backend, web app).
+- **SPEC-005 evidence report issued.** Day-1 spike (lead) still pending; credit ends 3 Dec 22:13.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -26,6 +26,7 @@ Next update due: after the Day-1 spike (3 Dec)
 | D6 | Partial-damage costing (NBRO 2020 rate schedule) is **out of MVP** | Needs measured quantities; applicability unverified | report section 2.2 |
 | D8 | An unset `nbro_*` input keeps 5.III pending; officers record "no NBRO recommendation" explicitly | Honest status, no silent defaults | REVIEWS #2 |
 | D9 | An observation can't be accepted until that reviewer has opened its cited frames (enforced by the API) | Guards against officers rubber-stamping AI output | SPEC-003 |
+| D10 | Reports are HTML with print CSS and bundled Noto Sans Sinhala/Tamil; PDF via the browser's Save as PDF. No server-side PDF library | Sinhala needs complex text shaping that ReportLab can't do; WeasyPrint needs GTK on Windows | SPEC-005 |
 | D7 | Raw household footage never enters the public repo | Competition requires a public repo | `.gitignore`, `data/README.md` |
 
 ## 3. Open questions (owner -> answer by)
@@ -57,6 +58,7 @@ Next update due: after the Day-1 spike (3 Dec)
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-03 — Claude: reviewed + merged #4 (and #3); wrote SPEC-005.
 - 2026-12-03 — Claude: merged #1 and #2; reviewed #3 (PASS); wrote SPEC-004.
 - 2026-12-03 — Lead: claimed Gemini credits (+5 bonus proof).
 - 2026-12-03 — Claude: reviewed PR #2 (PASS); wrote SPEC-003.
