@@ -101,6 +101,7 @@
   "review.accept_blocked": "පිළිගැනීමට පෙර සියලුම උපුටා දැක්වූ රාමු විවෘත කරන්න",
   "review.visibility": "දෘශ්‍යතාව",
   "review.recheck": "සාක්ෂි පරීක්ෂාව",
+  "review.model": "පිළිතුරු දුන් ආකෘතිය",
   "review.recheck_supported": "සහාය දක්වයි",
   "review.recheck_unsupported": "සහාය නොදක්වයි",
   "review.recheck_unclear": "අපැහැදිලියි",
@@ -113,6 +114,8 @@
   "review.superseded": "ප්‍රතිස්ථාපිත",
   "review.officer_added": "නිලධාරියා විසින් එක් කළා",
   "review.no_observations": "මෙම අංගය සඳහා තවම නිරීක්ෂණ නැත. ඡායාරූපගත තිරයේ විශ්ලේෂණය ධාවනය කරන්න.",
+  "review.other_heading": "වෙනත් වාර්තා කළ හානි (NBRO දර්ශකයක් නොවේ)",
+  "review.other_hint": "සාක්ෂියක් ලෙස පමණක් සටහන් කර ඇත. මෙම කේත මාර්ගෝපදේශ නිර්ණායකයකට කිසිදා බලපාන්නේ නැත.",
   "observation_status.proposed": "යෝජිත",
   "observation_status.unverified": "සත්‍යාපනය නොකළ",
   "observation_status.accepted": "පිළිගත්",
@@ -195,5 +198,15 @@
   "field.walls_with_finishes": "නිමාව සහිත බිත්ති",
   "field.electrical": "විදුලිය",
   "field.floor": "බිම",
-  "field.roof": "වහලය"
+  "field.roof": "වහලය",
+  "errors.network": "Saakshi සේවාදායකයට සම්බන්ධ විය නොහැක. Wi-Fi පරීක්ෂා කර නැවත උත්සාහ කරන්න.",
+  "errors.too_large": "මෙම ගොනුව විශාල වැඩිය. කෙටි වීඩියෝවක් (තත්පර 30ට අඩු) පටිගත කර නැවත උත්සාහ කරන්න.",
+  "errors.models_busy": "සියලුම AI ආකෘති දැන් කාර්යබහුලයි. මිනිත්තුවක් රැඳී සිට නැවත විශ්ලේෂණය ඔබන්න.",
+  "errors.model_error": "AI ආකෘතිය දෝෂයක් ලබා දුන්නේය. නැවත විශ්ලේෂණය ඔබන්න; නැවත සිදු වුවහොත් කණ්ඩායමට දන්වන්න.",
+  "errors.unavailable": "මෙම සේවාදායකයේ AI සේවාව නොමැත (API යතුර සකසා තිබේද?).",
+  "errors.unknown": "දෝෂයක් සිදු විය (කේතය {code}). කරුණාකර නැවත උත්සාහ කරන්න.",
+  "capture.elapsed": "විශ්ලේෂණය වෙමින්… තත්පර {s}",
+  "capture.busy_hint": "තවමත් ක්‍රියාත්මකයි. ආකෘතිය කාර්යබහුල නම්, Saakshi ස්වයංක්‍රීයව නැවත උත්සාහ කර ආකෘති මාරු කරයි.",
+  "capture.retried": "ආකෘතිය කාර්යබහුල විය; නැවත උත්සාහ {n}කට පසු පිළිතුරු දුන්නේය.",
+  "capture.no_findings": "මෙම රාමුවල පෙනෙන හානියක් Gemini සොයා නොගත්තේය. ඔබට හානියක් පෙනේ නම්, සමාලෝචන තිරයේ \"මග හැරුණු අයිතමය එක් කරන්න\" මගින් එක් කරන්න."
 }

@@ -60,10 +60,20 @@ class CachingClient:
         self.reuse_only = reuse_only
         self.hits = 0
         self.misses = 0
+        self._last_model: str | None = None
 
     @property
     def last_usage(self) -> dict[str, int] | None:
         return getattr(self.inner, "last_usage", None)
+
+    @property
+    def last_model(self) -> str | None:
+        """The model that produced the last response (the request's model on a hit)."""
+        return self._last_model
+
+    @property
+    def inner_name(self) -> str:
+        return getattr(self.inner, "inner_name", type(self.inner).__name__)
 
     def _path(self, key: str) -> Path:
         return self.cache_dir / f"{key}.json"
@@ -76,6 +86,7 @@ class CachingClient:
         if path.is_file():
             self.hits += 1
             entry: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+            self._last_model = str(entry.get("model") or model)
             return str(entry["raw"]), schema.model_validate(entry["parsed"])
         self.misses += 1
         if self.reuse_only:
@@ -84,6 +95,8 @@ class CachingClient:
                 f"run once without --reuse-cache first ({schema.__name__}, model={model})"
             )
         raw, parsed = self.inner.generate_structured(parts, schema, model)
+        answered = getattr(self.inner, "last_model", None)
+        self._last_model = answered if isinstance(answered, str) and answered else str(model)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(

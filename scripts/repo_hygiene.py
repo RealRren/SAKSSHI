@@ -33,7 +33,7 @@ MEDIA_ALWAYS = {".mp4", ".mov", ".m4a", ".wav", ".3gp"}
 IMAGE_EXTS = {".jpg", ".jpeg", ".png"}
 IMAGE_ALLOWED_DIRS = ("docs/screenshots/", "web/public/")
 # A rendered diagram, not a photograph; it belongs next to the architecture doc.
-IMAGE_ALLOWED_FILES = {"docs/architecture.png"}
+IMAGE_ALLOWED_FILES = {"docs/architecture.png", "docs/architecture-landscape.png"}
 ENV_ALLOWED = {".env.example", ".env.sample", ".env.template"}
 
 API_KEY_RE = re.compile(rb"AIza[0-9A-Za-z_-]{35}")

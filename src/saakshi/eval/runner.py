@@ -15,14 +15,14 @@ from typing import Any, Sequence
 from .. import PROJECT_ROOT, SaakshiError, load_prompt
 from ..extract import (
     DEFAULT_EXTRACT_PROMPT,
-    EXTRACT_PROMPT_V2,
+    NOTE_PROMPTS,
     prompt_file_for,
     render_extract_prompt,
     run_extraction,
 )
 from ..frames import extract_frames, file_sha256
 from ..grounding import RECHECK_PROMPT_FILE, parse_frame_id, recheck
-from ..llm import LLMClient, load_models
+from ..llm import LLMClient, client_kind, load_models
 from ..trace import Tracer, sha256_text
 from .cache import CachingClient
 from .labels import ClipLabels, load_labels_dir, load_tolerance
@@ -196,7 +196,8 @@ def run_evaluation(
         "extract": sha256_text(render_extract_prompt(prompt_file, None)),
         "recheck": sha256_text(load_prompt(Path(RECHECK_PROMPT_FILE).name)),
     }
-    client_name = type(client).__name__
+    # A FallbackClient wrapper must not hide the canned client from the fake check.
+    client_name = client_kind(client)
     fake = client_name in FAKE_CLIENTS
 
     scores_by_source: dict[str, list[Any]] = {}
@@ -235,8 +236,8 @@ def run_evaluation(
                 fps=label.fps,
             )
             frames_by_id = {frame.frame_id: frame for frame in frames}
-            # Only v2 knows what an officer note is; v1 stays the no-notes baseline.
-            note = label.note if prompt_file == EXTRACT_PROMPT_V2 else None
+            # Only v2/v3 know what an officer note is; v1 stays the no-notes baseline.
+            note = label.note if prompt_file in NOTE_PROMPTS else None
             tracer = Tracer(label.clip_id, traces_dir, prompt_file)
             extraction = run_extraction(
                 frames,

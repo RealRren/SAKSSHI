@@ -3,5 +3,8 @@
 # tolerance: a prediction matches a label item when the indicator code is equal
 #   AND at least one cited frame index falls within
 #   [frame_start - tolerance, frame_end + tolerance].
+# prompt: the extraction prompt version the app uses; the eval runner uses it
+#   unless `--prompt extract_v1|extract_v2|extract_v3` says otherwise (SPEC-010).
 version: "eval-1"
 tolerance: 1
+prompt: extract_v3

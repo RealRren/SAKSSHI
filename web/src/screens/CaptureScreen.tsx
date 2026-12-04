@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { api, ApiError } from "../api";
+import { api } from "../api";
 import { FrameImage } from "../components/FrameImage";
 import { IntegrityPanel } from "../components/IntegrityPanel";
 import { VoiceNoteRecorder } from "../components/VoiceNoteRecorder";
+import { errorMessage } from "../errors";
 import { type Lang, label, translate } from "../i18n";
 import type { Detail, Note, Ruleset } from "../types";
 
@@ -48,6 +49,18 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<Busy>({});
   const [progress, setProgress] = useState<Record<string, number | null | undefined>>({});
+  const [elapsed, setElapsed] = useState(0);
+  const analysing = Object.values(busy).includes("analysing");
+
+  useEffect(() => {
+    if (!analysing) {
+      setElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [analysing]);
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [noteMessages, setNoteMessages] = useState<Record<string, string>>({});
@@ -88,10 +101,7 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
       });
       await load();
     } catch (caught) {
-      setMessages((current) => ({
-        ...current,
-        [component]: caught instanceof Error ? caught.message : t("common.error"),
-      }));
+      setMessages((current) => ({ ...current, [component]: errorMessage(caught, t) }));
     } finally {
       setBusy((current) => ({ ...current, [component]: undefined }));
       setProgress((current) => ({ ...current, [component]: undefined }));
@@ -103,24 +113,15 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
     setMessages((current) => ({ ...current, [component]: "" }));
     try {
       const result = await api.extractComponent(inspectionId, component);
-      setMessages((current) => ({
-        ...current,
-        [component]: t("capture.result", {
-          stored: result.stored.length,
-          rejected: result.rejected.length,
-        }),
-      }));
+      const parts = [
+        t("capture.result", { stored: result.stored.length, rejected: result.rejected.length }),
+      ];
+      if (result.stored.length === 0 && result.rejected.length === 0) parts.push(t("capture.no_findings"));
+      if (result.retries) parts.push(t("capture.retried", { n: result.retries }));
+      setMessages((current) => ({ ...current, [component]: parts.join(" ") }));
       await load();
     } catch (caught) {
-      const timedOut = caught instanceof ApiError && caught.detail === "timeout";
-      setMessages((current) => ({
-        ...current,
-        [component]: timedOut
-          ? t("capture.timeout")
-          : caught instanceof Error
-            ? caught.message
-            : t("common.error"),
-      }));
+      setMessages((current) => ({ ...current, [component]: errorMessage(caught, t) }));
     } finally {
       setBusy((current) => ({ ...current, [component]: undefined }));
     }
@@ -241,8 +242,13 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
                 disabled={frames.length === 0 || Boolean(state)}
                 onClick={() => void analyse(component)}
               >
-                {state === "analysing" ? t("capture.analysing") : t("capture.analyse")}
+                {state === "analysing" ? t("capture.elapsed", { s: elapsed }) : t("capture.analyse")}
               </button>
+              {state === "analysing" ? (
+                <p className="hint" role="status">
+                  {elapsed >= 15 ? t("capture.busy_hint") : t("capture.analysing")}
+                </p>
+              ) : null}
               {messages[component] ? <p className="hint">{messages[component]}</p> : null}
 
               <section className="note-block" data-testid={`notes-${component}`}>

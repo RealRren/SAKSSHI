@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../api";
 import { FrameImage } from "../components/FrameImage";
@@ -84,6 +84,21 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
     if (!detail) return [];
     return detail.rejected_observations.filter((row) => row.component === component);
   }, [detail, component]);
+
+  // SPEC-010: non-indicator observations are listed apart from the indicators.
+  const otherCodes = useMemo(
+    () => new Set(ruleset.non_indicator_codes ?? []),
+    [ruleset.non_indicator_codes],
+  );
+  const ordered = useMemo(() => {
+    const indicators = observations.filter(
+      (row) => !otherCodes.has(row.observation.indicator_code),
+    );
+    const others = observations.filter((row) =>
+      otherCodes.has(row.observation.indicator_code),
+    );
+    return { rows: [...indicators, ...others], firstOther: indicators.length };
+  }, [observations, otherCodes]);
 
   function markViewed(frameId: string) {
     setViewed((current) => {
@@ -186,12 +201,21 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
       ) : null}
 
       <ul className="list">
-        {observations.map((row) => {
+        {ordered.rows.map((row, index) => {
           const allViewed = row.observation.frame_ids.every((frameId) => viewed.has(frameId));
           const reviewable = !["rejected", "superseded"].includes(row.review_status);
           const opened = openId === row.id;
+          const showOtherHeading =
+            index === ordered.firstOther && ordered.rows.length > ordered.firstOther;
           return (
-            <li key={row.id} className="card" data-testid={`observation-${row.id}`}>
+            <Fragment key={row.id}>
+            {showOtherHeading ? (
+              <li className="group-head">
+                <h2>{t("review.other_heading")}</h2>
+                <p className="hint">{t("review.other_hint")}</p>
+              </li>
+            ) : null}
+            <li className="card" data-testid={`observation-${row.id}`}>
               <button
                 type="button"
                 className="card-button"
@@ -213,6 +237,11 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
                 {row.observation.frame_ids.join(", ")}
               </p>
               {row.source === "officer" ? <p className="hint">{t("review.officer_added")}</p> : null}
+              {row.model ? (
+                <p className="hint">
+                  {t("review.model")}: {row.model}
+                </p>
+              ) : null}
               {row.recheck ? (
                 <p className="hint">
                   {t("review.recheck")}: {t(`review.recheck_${row.recheck.supported === "yes" ? "supported" : row.recheck.supported === "no" ? "unsupported" : "unclear"}`)} —{" "}
@@ -351,6 +380,7 @@ export function ReviewScreen({ inspectionId, lang, ruleset, onAssessment }: Prop
                 </form>
               ) : null}
             </li>
+            </Fragment>
           );
         })}
       </ul>

@@ -21,9 +21,18 @@ from .trace import Tracer, sha256_text
 
 EXTRACT_PROMPT_FILE = "prompts/extract_v1.md"
 EXTRACT_PROMPT_V2 = "prompts/extract_v2.md"
-# Prompt versions the API/eval can ask for, and the version the app uses (notes as context).
-EXTRACT_PROMPTS: dict[str, str] = {"extract_v1": EXTRACT_PROMPT_FILE, "extract_v2": EXTRACT_PROMPT_V2}
-DEFAULT_EXTRACT_PROMPT = EXTRACT_PROMPT_V2
+EXTRACT_PROMPT_V3 = "prompts/extract_v3.md"
+# Prompt versions the API/eval can ask for (SPEC-010: v3 separates structural
+# damage from finish, damp and other non-indicator damage).
+EXTRACT_PROMPTS: dict[str, str] = {
+    "extract_v1": EXTRACT_PROMPT_FILE,
+    "extract_v2": EXTRACT_PROMPT_V2,
+    "extract_v3": EXTRACT_PROMPT_V3,
+}
+# Which version the app (and the eval, unless --prompt says otherwise) uses.
+PROMPT_CONFIG_PATH = "config/eval.yaml"
+PROMPT_CONFIG_KEY = "prompt"
+NOTE_PROMPTS: tuple[str, ...] = (EXTRACT_PROMPT_V2, EXTRACT_PROMPT_V3)
 DEFAULT_MAX_FRAMES = 60
 OFFICER_NOTE_DELIMITER_START = "<<< OFFICER NOTE (context, not evidence)"
 OFFICER_NOTE_DELIMITER_END = "END OFFICER NOTE >>>"
@@ -70,7 +79,7 @@ def inspection_id_from_frames(frames: Sequence[Frame], component: str) -> str:
 
 
 def prompt_file_for(name: str) -> str:
-    """Resolve `extract_v1`/`extract_v2` (or a prompt path) to a prompt file."""
+    """Resolve `extract_v1`/`extract_v2`/`extract_v3` (or a prompt path) to a file."""
     if name in EXTRACT_PROMPTS:
         return EXTRACT_PROMPTS[name]
     if name.startswith("prompts/") and name.endswith(".md"):
@@ -78,6 +87,22 @@ def prompt_file_for(name: str) -> str:
     raise SaakshiError(
         f"unknown extraction prompt {name!r}; choose one of {sorted(EXTRACT_PROMPTS)}"
     )
+
+
+def default_extract_prompt() -> str:
+    """The configured default prompt file (config/eval.yaml `prompt`)."""
+    from . import load_yaml
+
+    data = load_yaml(PROMPT_CONFIG_PATH)
+    value = data.get(PROMPT_CONFIG_KEY)
+    if not isinstance(value, str) or not value.strip():
+        raise SaakshiError(
+            f"{PROMPT_CONFIG_PATH} is missing the extraction prompt ({PROMPT_CONFIG_KEY})"
+        )
+    return prompt_file_for(value.strip())
+
+
+DEFAULT_EXTRACT_PROMPT = default_extract_prompt()
 
 
 def officer_note_block(note: str | None) -> str:
@@ -91,16 +116,18 @@ def officer_note_block(note: str | None) -> str:
 
 
 def render_extract_prompt(
-    prompt_file: str = DEFAULT_EXTRACT_PROMPT, note: str | None = None
+    prompt_file: str | None = None, note: str | None = None
 ) -> str:
-    """Prompt text plus the allowed indicator codes taken from the rules YAML."""
-    from .schemas import allowed_indicator_codes
+    """Prompt text plus every allowed code, taken from the two config YAMLs."""
+    from .schemas import allowed_indicator_codes, non_indicator_codes
 
     codes = "\n".join(f"- {code}" for code in allowed_indicator_codes())
-    text = load_prompt(Path(prompt_file).name)
+    extra = "\n".join(f"- {code}" for code in non_indicator_codes())
+    text = load_prompt(Path(prompt_file or DEFAULT_EXTRACT_PROMPT).name)
     return (
         f"{text}{officer_note_block(note)}\n\n"
-        f"Allowed indicator codes:\n{codes}"
+        f"Allowed indicator codes:\n{codes}\n\n"
+        f"Non-indicator codes (recorded as evidence, not NBRO indicators):\n{extra}"
     )
 
 
@@ -123,10 +150,11 @@ def run_extraction(
     max_frames: int = DEFAULT_MAX_FRAMES,
     tracer: Tracer | None = None,
     trace_dir: str | Path = Path("traces"),
-    prompt_file: str = DEFAULT_EXTRACT_PROMPT,
+    prompt_file: str | None = None,
     note: str | None = None,
 ) -> ExtractionRun:
     """Extract observations, reject ungrounded ones, record what was sent."""
+    prompt_file = prompt_file or DEFAULT_EXTRACT_PROMPT
     if component not in COMPONENTS:
         raise SaakshiError(f"invalid component {component!r}")
     if not frames:
@@ -168,7 +196,8 @@ def run_extraction(
     return ExtractionRun(
         inspection_id=tracer.inspection_id,
         component=component,
-        model=model,
+        # SPEC-010: the model that actually answered, after any fallback.
+        model=tracer.last_model or str(model),
         prompt_file=prompt_file,
         prompt_sha256=sha256_text(prompt_text),
         sent_frame_ids=sent_ids,

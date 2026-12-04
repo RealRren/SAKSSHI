@@ -72,6 +72,46 @@ footer.report-footer {
 </style>
 </head>
 <body>
+{% macro finding_block(finding) %}
+<div class="finding">
+  <p>
+    <strong>{{ finding.indicator_label }}</strong>
+    <span class="mono">({{ finding.indicator_code }})</span>
+    — {{ l["findings.visibility"] }}: {{ finding.visibility }} ·
+    {{ l["findings.status"] }}: {{ finding.status }}
+  </p>
+  <p>{{ finding.description }}</p>
+  {% if finding.translated %}
+  <p class="original">{{ finding.description_en }}</p>
+  <p class="muted">{{ l["findings.machine_translation"] }}</p>
+  {% endif %}
+  {% if finding.reviewer %}
+  <p class="muted">{{ l["findings.reviewed_by"] }}: {{ finding.reviewer }}</p>
+  {% endif %}
+  {% if finding.model %}
+  <p class="muted">{{ l["findings.model"] }}: {{ finding.model }}</p>
+  {% endif %}
+  {% if finding.edit_reason %}
+  <p class="muted">{{ l["findings.edit_reason"] }}: {{ finding.edit_reason }}</p>
+  {% endif %}
+  {% if finding.frames %}
+  <div class="thumbs">
+    {% for frame in finding.frames %}
+    <figure class="thumb">
+      {% if frame.image %}
+      <img src="{{ frame.image }}" alt="{{ frame.frame_id }}">
+      {% endif %}
+      <figcaption>
+        {{ l["findings.frame_id"] }}: {{ frame.frame_id }}<br>
+        {{ l["findings.frame_time"] }}: {{ frame.time }} ·
+        {{ l["findings.frame_sha256"] }}: {{ frame.sha256_short }}
+      </figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
 <main>
   <header class="report-head">
     <h1>{{ l["report.title"] }}</h1>
@@ -122,47 +162,26 @@ footer.report-footer {
     {% for group in findings %}
     <h3>{{ group.label }}</h3>
     {% for finding in group.findings %}
-    <div class="finding">
-      <p>
-        <strong>{{ finding.indicator_label }}</strong>
-        <span class="mono">({{ finding.indicator_code }})</span>
-        — {{ l["findings.visibility"] }}: {{ finding.visibility }} ·
-        {{ l["findings.status"] }}: {{ finding.status }}
-      </p>
-      <p>{{ finding.description }}</p>
-      {% if finding.translated %}
-      <p class="original">{{ finding.description_en }}</p>
-      <p class="muted">{{ l["findings.machine_translation"] }}</p>
-      {% endif %}
-      {% if finding.reviewer %}
-      <p class="muted">{{ l["findings.reviewed_by"] }}: {{ finding.reviewer }}</p>
-      {% endif %}
-      {% if finding.edit_reason %}
-      <p class="muted">{{ l["findings.edit_reason"] }}: {{ finding.edit_reason }}</p>
-      {% endif %}
-      {% if finding.frames %}
-      <div class="thumbs">
-        {% for frame in finding.frames %}
-        <figure class="thumb">
-          {% if frame.image %}
-          <img src="{{ frame.image }}" alt="{{ frame.frame_id }}">
-          {% endif %}
-          <figcaption>
-            {{ l["findings.frame_id"] }}: {{ frame.frame_id }}<br>
-            {{ l["findings.frame_time"] }}: {{ frame.time }} ·
-            {{ l["findings.frame_sha256"] }}: {{ frame.sha256_short }}
-          </figcaption>
-        </figure>
-        {% endfor %}
-      </div>
-      {% endif %}
-    </div>
+    {{ finding_block(finding) }}
     {% endfor %}
     {% endfor %}
     {% if empty_components %}
     <p class="muted">{{ l["findings.none"] }} {{ empty_components|join(", ") }}</p>
     {% endif %}
   </section>
+
+  {% if other_damage %}
+  <section>
+    <h2>{{ l["findings.other_heading"] }}</h2>
+    <p class="muted">{{ l["findings.other_note"] }}</p>
+    {% for group in other_damage %}
+    <h3>{{ group.label }}</h3>
+    {% for finding in group.findings %}
+    {{ finding_block(finding) }}
+    {% endfor %}
+    {% endfor %}
+  </section>
+  {% endif %}
 
   <section>
     <h2>{{ l["not_used.heading"] }}</h2>

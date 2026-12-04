@@ -73,7 +73,7 @@ def test_hallucinated_frame_id_is_rejected_and_traced(tmp_path: Path) -> None:
     assert len(trace_lines) == 1
     record = json.loads(trace_lines[0])
     assert record["model"] == "test-model"
-    assert record["prompt_file"] == "prompts/extract_v2.md"
+    assert record["prompt_file"] == "prompts/extract_v3.md"
     assert record["prompt_sha256"] == run.prompt_sha256
     assert len(record["prompt_sha256"]) == 64
     assert record["input_frame_ids"] == run.sent_frame_ids

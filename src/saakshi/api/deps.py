@@ -8,12 +8,22 @@ from typing import Iterator
 
 from fastapi import Header, HTTPException, Request
 
-from ..llm import CannedClient, GeminiClient, LLMClient
+from ..llm import CannedClient, FallbackClient, GeminiClient, LLMClient, load_model_chains
 from ..store import Store
 
 DEFAULT_DATA_DIR = "data/raw"
 REVIEWER_HEADER = "X-Reviewer"
 FAKE_LLM_ENV = "SAAKSHI_FAKE_LLM"
+
+
+DEFAULT_MAX_UPLOAD_MB = 200
+
+
+def max_upload_bytes() -> int:
+    """Upload cap (SPEC-011): SAAKSHI_MAX_UPLOAD_MB, default 200 MB."""
+    raw = (os.environ.get("SAAKSHI_MAX_UPLOAD_MB") or "").strip()
+    megabytes = int(raw) if raw.isdigit() and int(raw) > 0 else DEFAULT_MAX_UPLOAD_MB
+    return megabytes * 1024 * 1024
 
 
 def fake_llm_enabled() -> bool:
@@ -71,9 +81,14 @@ def get_optional_llm_client() -> LLMClient | None:
 
 
 def get_llm_client() -> LLMClient:
-    """The real model client only when GEMINI_API_KEY is set; tests override this."""
+    """The real model client only when GEMINI_API_KEY is set; tests override this.
+
+    Every call goes through FallbackClient: per-model retries and the configured
+    fallback chain (SPEC-010). A request that used a fallback records that model.
+    """
+    chains = load_model_chains()
     if fake_llm_enabled():
-        return CannedClient()
+        return FallbackClient(CannedClient(), chains)
     if not (os.environ.get("GEMINI_API_KEY") or "").strip():
         raise HTTPException(
             status_code=503,
@@ -83,6 +98,6 @@ def get_llm_client() -> LLMClient:
             ),
         )
     try:
-        return GeminiClient()
+        return FallbackClient(GeminiClient(), chains)
     except Exception as exc:  # pragma: no cover - configuration failure
         raise HTTPException(status_code=503, detail=str(exc)) from exc
