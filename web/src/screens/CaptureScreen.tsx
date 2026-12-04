@@ -47,6 +47,7 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<Busy>({});
+  const [progress, setProgress] = useState<Record<string, number | null | undefined>>({});
   const [messages, setMessages] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [noteMessages, setNoteMessages] = useState<Record<string, string>>({});
@@ -79,9 +80,12 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
   async function upload(component: string, file: File | undefined) {
     if (!file) return;
     setBusy((current) => ({ ...current, [component]: "uploading" }));
+    setProgress((current) => ({ ...current, [component]: null }));
     setMessages((current) => ({ ...current, [component]: "" }));
     try {
-      await api.uploadClip(inspectionId, component, file);
+      await api.uploadClip(inspectionId, component, file, (percent) => {
+        setProgress((current) => ({ ...current, [component]: percent }));
+      });
       await load();
     } catch (caught) {
       setMessages((current) => ({
@@ -90,6 +94,7 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
       }));
     } finally {
       setBusy((current) => ({ ...current, [component]: undefined }));
+      setProgress((current) => ({ ...current, [component]: undefined }));
     }
   }
 
@@ -182,6 +187,11 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
         {ruleset.components.map((component) => {
           const frames = framesFor(component);
           const state = busy[component];
+          const uploadPercent = progress[component];
+          const uploadLabel =
+            uploadPercent != null
+              ? t("capture.uploading_percent", { percent: uploadPercent })
+              : t("capture.uploading");
           const latest = latestNote(component);
           const draft = drafts[component] ?? "";
           return (
@@ -214,7 +224,16 @@ export function CaptureScreen({ inspectionId, lang, ruleset, onReview }: Props) 
                   }}
                 />
               </label>
-              {state === "uploading" ? <p className="hint">{t("capture.uploading")}</p> : null}
+              {state === "uploading" ? (
+                <div className="upload-progress">
+                  <progress
+                    max={uploadPercent != null ? 100 : undefined}
+                    value={uploadPercent ?? undefined}
+                    aria-label={uploadLabel}
+                  />
+                  <p className="hint">{uploadLabel}</p>
+                </div>
+              ) : null}
 
               <button
                 type="button"

@@ -45,6 +45,7 @@
   "capture.analysing": "Analysing… this can take a minute.",
   "capture.timeout": "The analysis timed out after 2 minutes. Check the connection and try again.",
   "capture.uploading": "Uploading…",
+  "capture.uploading_percent": "Uploading… {percent}%",
   "capture.frames": "{n} frames",
   "capture.no_media": "Nothing captured yet",
   "capture.result": "{stored} observations stored, {rejected} rejected by the evidence check.",

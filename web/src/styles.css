@@ -413,3 +413,5 @@ a.button {
 .latest-note { background: #f6f5f0; border-radius: 6px; padding: 2mm 3mm; margin-bottom: 2mm; }
 .latest-note audio { width: 100%; margin-top: 1mm; }
 .note-recorder { display: inline-flex; align-items: center; gap: 2mm; }
+.upload-progress { margin: 6px 0; }
+.upload-progress progress { width: 100%; height: 10px; accent-color: var(--accent); display: block; }

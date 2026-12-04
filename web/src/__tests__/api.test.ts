@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api, ApiError, clearReviewer, storeReviewer } from "../api";
 
@@ -10,9 +10,46 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
+class FakeXMLHttpRequest {
+  static instances: FakeXMLHttpRequest[] = [];
+  method = "";
+  url = "";
+  headers: Record<string, string> = {};
+  body: unknown = null;
+  status = 200;
+  responseText = "";
+  upload: { onprogress: ((event: ProgressEvent) => void) | null } = { onprogress: null };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
+
+  constructor() {
+    FakeXMLHttpRequest.instances.push(this);
+  }
+
+  open(method: string, url: string) {
+    this.method = method;
+    this.url = url;
+  }
+
+  setRequestHeader(name: string, value: string) {
+    this.headers[name] = value;
+  }
+
+  send(body: unknown) {
+    this.body = body;
+  }
+}
+
 describe("api client", () => {
   beforeEach(() => {
     clearReviewer();
+    FakeXMLHttpRequest.instances = [];
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("attaches the reviewer header to every request", async () => {
@@ -86,5 +123,57 @@ describe("api client", () => {
         language: "si",
       }),
     ).rejects.toThrow(/NIC/);
+  });
+
+  it("uploads clips via XMLHttpRequest and reports upload progress", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeXMLHttpRequest);
+    storeReviewer("officer-a");
+
+    const file = new File(["video"], "walls.mp4", { type: "video/mp4" });
+    const progressEvents: Array<number | null> = [];
+    const promise = api.uploadClip("insp-001", "walls", file, (percent) => {
+      progressEvents.push(percent);
+    });
+
+    const xhr = FakeXMLHttpRequest.instances[0];
+    expect(xhr.method).toBe("POST");
+    expect(xhr.url).toBe("/api/inspections/insp-001/clips");
+    expect(xhr.headers["X-Reviewer"]).toBe("officer-a");
+    expect(xhr.body).toBeInstanceOf(FormData);
+    expect((xhr.body as FormData).get("component")).toBe("walls");
+    expect((xhr.body as FormData).get("file")).toBe(file);
+
+    xhr.upload.onprogress?.({ lengthComputable: false, loaded: 0, total: 0 } as ProgressEvent);
+    xhr.upload.onprogress?.({ lengthComputable: true, loaded: 25, total: 100 } as ProgressEvent);
+    xhr.upload.onprogress?.({ lengthComputable: true, loaded: 100, total: 100 } as ProgressEvent);
+
+    xhr.status = 200;
+    xhr.responseText = JSON.stringify({
+      clip_id: 4,
+      frames: ["insp-001-walls-0000"],
+      media_kind: "video",
+    });
+    xhr.onload?.();
+
+    const result = await promise;
+    expect(progressEvents).toEqual([null, 25, 100]);
+    expect(result.clip_id).toBe(4);
+  });
+
+  it("rejects uploadClip with ApiError on HTTP or network errors", async () => {
+    vi.stubGlobal("XMLHttpRequest", FakeXMLHttpRequest);
+    const file = new File(["img"], "roof.jpg", { type: "image/jpeg" });
+
+    const httpPromise = api.uploadClip("insp-001", "roof", file);
+    const xhr1 = FakeXMLHttpRequest.instances[0];
+    xhr1.status = 422;
+    xhr1.responseText = JSON.stringify({ detail: "Unsupported media type" });
+    xhr1.onload?.();
+    await expect(httpPromise).rejects.toThrow(/Unsupported media type/);
+
+    const netPromise = api.uploadClip("insp-001", "roof", file);
+    const xhr2 = FakeXMLHttpRequest.instances[1];
+    xhr2.onerror?.();
+    await expect(netPromise).rejects.toThrow(ApiError);
   });
 });
