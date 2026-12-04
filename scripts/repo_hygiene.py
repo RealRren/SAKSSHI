@@ -49,6 +49,7 @@ SERVICE_ACCOUNT_RE = re.compile(r"^service-account.*\.json$")
 KNOWN_SYNTHETIC_NIC_BLOBS = {
     "9a926572e7170f60878982ba3064747de52af942": "tests/api/test_api_validation.py: fake NICs used to assert rejection",
     "a4b58bdeaf436abbaaf82be09e3d2c228bfb8afc": "web/src/__tests__/api.test.ts: fake NIC used to assert the client error",
+    "19a69121ae49afa1522847bffe11497d851dbecd": "web/src/__tests__/api.test.ts (upload progress PR #12): same fake NIC used to assert the client error",
 }
 
 

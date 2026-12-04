@@ -55,6 +55,23 @@ function messageFromDetail(status: number, detail: unknown): string {
   return `Request failed (${status})`;
 }
 
+function parseJson(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+function errorFromBody(status: number, parsed: unknown): ApiError {
+  const detail =
+    parsed && typeof parsed === "object" && "detail" in parsed
+      ? (parsed as { detail: unknown }).detail
+      : parsed;
+  return new ApiError(status, detail, messageFromDetail(status, detail));
+}
+
 type RequestOptions = RequestInit & { timeoutMs?: number };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -82,20 +99,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   const text = await response.text();
-  let parsed: unknown = null;
-  if (text) {
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = text;
-    }
-  }
+  const parsed = parseJson(text);
   if (!response.ok) {
-    const detail =
-      parsed && typeof parsed === "object" && "detail" in parsed
-        ? (parsed as { detail: unknown }).detail
-        : parsed;
-    throw new ApiError(response.status, detail, messageFromDetail(response.status, detail));
+    throw errorFromBody(response.status, parsed);
   }
   return parsed as T;
 }
@@ -120,14 +126,59 @@ export const api = {
     language: string;
   }) => request<Inspection>("/inspections", json(body)),
 
-  uploadClip: (id: string, component: string, file: File) => {
+  uploadClip: (
+    id: string,
+    component: string,
+    file: File,
+    onProgress?: (percent: number | null) => void,
+  ): Promise<{ clip_id: number; frames: string[]; media_kind: string }> => {
     const form = new FormData();
     form.append("component", component);
     form.append("file", file);
-    return request<{ clip_id: number; frames: string[]; media_kind: string }>(
-      `/inspections/${encodeURIComponent(id)}/clips`,
-      { method: "POST", body: form },
-    );
+
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_PREFIX}/inspections/${encodeURIComponent(id)}/clips`);
+      const reviewer = getStoredReviewer();
+      if (reviewer) xhr.setRequestHeader("X-Reviewer", reviewer);
+
+      if (onProgress && xhr.upload) {
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable && event.total > 0) {
+            const percent = Math.min(
+              100,
+              Math.max(0, Math.round((event.loaded / event.total) * 100)),
+            );
+            onProgress(percent);
+          } else {
+            onProgress(null);
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        const parsed = parseJson(xhr.responseText);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(parsed as { clip_id: number; frames: string[]; media_kind: string });
+        } else {
+          reject(errorFromBody(xhr.status, parsed));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new ApiError(0, null, "The server could not be reached."));
+      };
+
+      xhr.onabort = () => {
+        reject(new ApiError(0, "abort", "The upload was cancelled."));
+      };
+
+      xhr.ontimeout = () => {
+        reject(new ApiError(0, "timeout", "The request timed out."));
+      };
+
+      xhr.send(form);
+    });
   },
 
   extractComponent: (id: string, component: string) =>

@@ -46,6 +46,7 @@
   "capture.analysing": "විශ්ලේෂණය වෙමින්… මිනිත්තුවක් ගත විය හැක.",
   "capture.timeout": "විනාඩි 2කට පසු විශ්ලේෂණය කල් ඉකුත් විය. සම්බන්ධතාවය පරීක්ෂා කර නැවත උත්සාහ කරන්න.",
   "capture.uploading": "උඩුගත වෙමින්…",
+  "capture.uploading_percent": "උඩුගත වෙමින්… {percent}%",
   "capture.frames": "රාමු {n}",
   "capture.no_media": "තවම මාධ්‍ය නැත",
   "capture.result": "නිරීක්ෂණ {stored}ක් ගබඩා විය, සාක්ෂි පරීක්ෂාවෙන් {rejected}ක් ප්‍රතික්ෂේප විය.",
