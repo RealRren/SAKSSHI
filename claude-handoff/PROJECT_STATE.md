@@ -1,6 +1,6 @@
 # PROJECT_STATE — Saakshi
 
-Last updated: 2026-12-03 23:00 (Asia/Colombo) by Claude
+Last updated: 2026-12-04 12:50 (Asia/Colombo) by Claude
 Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 > Owned by Claude (architect/reviewer). Updated after every PR review.
@@ -24,7 +24,8 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
   - `gemini-3.5-flash-lite`: 1 grounded observation, recheck yes
   - 3.8-flash and 3.6-flash returned 503; 4-argon returned 404 (replaced by 4-carbon)
   - **Mislabel:** peeling paint and damp were coded as structural `wall_cracking_or_spalling`
-- SPEC-010 merged. SPEC-011 demo reliability built by Claude (PR open).
+- SPEC-010 and SPEC-011 merged (SPEC-011 was built by Claude: doctor, --lan, outage handling, landscape diagram). **All PRs #1–#11 merged; no open PRs.**
+- Freebuff has no open task. Software is feature-complete; remaining work is data, video and submission.
 - Lead's local helper `F:\SAKSSHI\saakshi.cmd` (menu: update, live test, eval, serve, key; asks for the key once and saves it with setx).
 - Claude drafted `docs/submission/SUBMISSION_DRAFT.md` and `DEMO_SCRIPT.md` (4 Dec). The deadline is still **10 Dec 23:59** (re-checked 4 Dec); **teams lock 5 Dec 23:59**.
 - **Blocking:** no labelled real clips yet, so there are no real metrics. The lead is collecting photos and videos from contacts (consent message drafted 3 Dec).
@@ -67,7 +68,9 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 - [ ] **Before 5 Dec 23:59:** confirm all 2–4 team members are registered (teams lock).
 - [ ] **4 Dec, ~10 AM:** claim the day's credit again and create a key **in the event project** (paid tier; don't send real household footage through the free key).
 - [x] Team registered (lead confirmed 4 Dec).
-- [ ] 3 real items labelled by Claude (4 Dec) in `F:\clips\eval` + `F:\clips\labels`: real-walls-01 (photo), 02 (photo), 03 (video, 19 frames). Single annotator; all are non-structural (paint/plaster/damp). **Need:** structural damage examples and undamaged negatives.
+- [x] 7 real items labelled by Claude (4 Dec): `F:\clips\eval\real-walls-01..07` (6 photos + 1 video `real-walls-03.mp4`, 19 frames) with labels in `F:\clips\labels`. Single annotator. **All non-structural** (paint, plaster, rising damp); 05/06 and 02/03 are the same walls. **Still needed:** structural cracks, roof damage, flood lines, doors/windows, and 3+ undamaged negatives.
+- [ ] Lead: first eval run with `saakshi.cmd` → 3, then say "results ready".
+- [ ] Lead installing **Google Antigravity** (https://antigravity.google/) for the +5 bonus: do one real task in it (suggested: XHR upload progress bar, deferred from SPEC-011), open a PR, keep a screenshot.
 - [ ] **4–6 Dec:** collect 20–30 clips or photos with consent (store in `F:\clips`, never in the repo); include undamaged negatives; two people label them per `data/README.md` and `evaluation/labels/`.
 - [ ] A teammate verifies `config/rules/ndrsc_drs_10_2026.yaml` line by line against the guideline PDF.
 - [ ] After SPEC-010 merges: `python -m saakshi.eval run` on the labelled set → `evaluation/RESULTS.md`; Claude tunes the prompt from the failures.
@@ -87,6 +90,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-04 — Claude: labelled 4 more photos (7 total); wrote NEXT_CHAT_PROMPT.md.
 - 2026-12-04 — Claude: merged #11; labelled 3 real items; removed a leaking note from live-walls-01; freeze moved to 9 Dec.
 - 2026-12-04 — Claude: merged #10; built SPEC-011 itself; made saakshi.cmd.
 - 2026-12-04 — Claude: reviewed #10 (PASS); drafted the submission and demo script.
