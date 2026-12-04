@@ -5,15 +5,14 @@
 #
 # The run's model answer was wall_cracking_or_spalling (an NBRO structural signal)
 # with high confidence. The labels below are the officer's reading of the photo.
+# No `note:` field on purpose: the eval runner sends a label's note to the model as the
+# officer note, which would leak the answer.
 clip_id: live-walls-01
 source: real
 component: walls
 building_type: load_bearing_wall_building
 annotator: lead (live run, 3 Dec 2026)
 fps: 1.0
-note: >-
-  Peeling paint and damp marks on the wall. No crack in masonry or concrete is
-  visible in the photo.
 items:
   - indicator_code: surface_finish_damage
     frame_start: 0

@@ -45,6 +45,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 | D10 | Reports are HTML with print CSS and bundled Noto Sans Sinhala/Tamil; PDF via the browser's Save as PDF. No server-side PDF library | Sinhala needs complex text shaping that ReportLab can't do; WeasyPrint needs GTK on Windows | SPEC-005 |
 | D11 | Model calls retry on 429/5xx, then fall back through `config/models.yaml` chains; the model actually used is recorded | First live run: 503s on 3.8/3.6 flash | SPEC-010 |
 | D12 | Non-NBRO observation codes (surface finish, damp, roof covering, etc.) live in `config/observation_codes.yaml` and never affect rules | Live mislabel of paint/damp as structural | SPEC-010 |
+| D13 | Label files must not contain `note:`, because the eval runner sends it to the model (answer leakage). Removed from live-walls-01 | Honest metrics | 4 Dec |
 | D7 | Raw household footage never enters the public repo | Competition requires a public repo | `.gitignore`, `data/README.md` |
 
 ## 3. Open questions (owner -> answer by)
@@ -53,7 +54,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 | --- | --- | --- | --- |
 | Q7 | 10/2026 writes the tilt limit as "1/150 (0.0067)", but 1/150 = 0.00667. We use 0.0067 as written and flag it | Research | flag in submission |
 | Q2 | Build part of the project in Google Antigravity for the +5 bonus? (Needs a screenshot of the project in Antigravity) | Lead | **4 Dec** |
-| Q3 | Who on the team speaks Sinhala and who speaks Tamil? Needed to review `si.json`/`ta.json` and rate voice and translation | Team | **4 Dec** |
+| Q3 | No native-speaker reviewer on the team (4 Dec). Plan: any fluent friend or family member reads the UI and report strings for 15 min; otherwise the submission states the si/ta text is machine-drafted and unreviewed | Team | 8 Dec |
 | Q4 | Can we reach one GN or Divisional Secretariat Technical Officer for a 15-min report review? | Team | 5 Dec |
 | Q5 | Does "65% of the entire structure" (10/2026 s5.I) mean the value-weighted % in s5.V? (Unresolved in the text) | Research | flag in submission |
 | Q6 | Content of NDRSC/02/04/10 (6 Jan and 14 Jan 2026), Sinhala scanned PDF, not yet read | Sinhala reader | 5 Dec |
@@ -65,11 +66,13 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 - [ ] **Lead, now:** in F:\SAKSSHI run `git checkout config/models.yaml` (undo the temporary flash-lite edit), `git checkout main`, `git pull`, then give Freebuff SPEC-010.
 - [ ] **Before 5 Dec 23:59:** confirm all 2–4 team members are registered (teams lock).
 - [ ] **4 Dec, ~10 AM:** claim the day's credit again and create a key **in the event project** (paid tier; don't send real household footage through the free key).
+- [x] Team registered (lead confirmed 4 Dec).
+- [ ] 3 real items labelled by Claude (4 Dec) in `F:\clips\eval` + `F:\clips\labels`: real-walls-01 (photo), 02 (photo), 03 (video, 19 frames). Single annotator; all are non-structural (paint/plaster/damp). **Need:** structural damage examples and undamaged negatives.
 - [ ] **4–6 Dec:** collect 20–30 clips or photos with consent (store in `F:\clips`, never in the repo); include undamaged negatives; two people label them per `data/README.md` and `evaluation/labels/`.
 - [ ] A teammate verifies `config/rules/ndrsc_drs_10_2026.yaml` line by line against the guideline PDF.
 - [ ] After SPEC-010 merges: `python -m saakshi.eval run` on the labelled set → `evaluation/RESULTS.md`; Claude tunes the prompt from the failures.
 - [ ] Native speakers review the si/ta strings; Q4 GN/TO 15-min review if possible.
-- [ ] **7 Dec feature freeze → 8–9 Dec** demo video (3 min or less) + submission template → **10 Dec** make the repo public (run `scripts/repo_hygiene.py` first) and submit.
+- [ ] **Feature freeze moved to 9 Dec** (lead's decision, 4 Dec). Demo video recorded 7–8 Dec; submission template last; **10 Dec** run `scripts/repo_hygiene.py`, make the repo public and submit.
 
 ## Local-only items on the lead's PC (not in git)
 - `F:\SAKSSHI\live.cmd`: one-command live extract + recheck (excluded via `.git/info/exclude`). Needs `setx GEMINI_API_KEY ...` once.
@@ -84,6 +87,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-04 — Claude: merged #11; labelled 3 real items; removed a leaking note from live-walls-01; freeze moved to 9 Dec.
 - 2026-12-04 — Claude: merged #10; built SPEC-011 itself; made saakshi.cmd.
 - 2026-12-04 — Claude: reviewed #10 (PASS); drafted the submission and demo script.
 - 2026-12-03 — Claude: rewrote PROJECT_STATE (clean status, next actions, D11/D12).
