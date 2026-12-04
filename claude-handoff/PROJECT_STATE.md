@@ -24,7 +24,8 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
   - `gemini-3.5-flash-lite`: 1 grounded observation, recheck yes
   - 3.8-flash and 3.6-flash returned 503; 4-argon returned 404 (replaced by 4-carbon)
   - **Mislabel:** peeling paint and damp were coded as structural `wall_cracking_or_spalling`
-- **In progress:** SPEC-010 (retry and fallback models, non-structural codes, prompt v3). Issued; not yet started by Freebuff.
+- SPEC-010: **PASS (PR #10)**, awaiting merge.
+- Claude drafted `docs/submission/SUBMISSION_DRAFT.md` and `DEMO_SCRIPT.md` (4 Dec). The deadline is still **10 Dec 23:59** (re-checked 4 Dec); **teams lock 5 Dec 23:59**.
 - **Blocking:** no labelled real clips yet, so there are no real metrics. The lead is collecting photos and videos from contacts (consent message drafted 3 Dec).
 - Go/pivot gate (end of 4 Dec): both video and photos are supported, so the gate now only decides the **default capture mode** for the demo, based on the evaluation numbers.
 
@@ -82,6 +83,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-04 — Claude: reviewed #10 (PASS); drafted the submission and demo script.
 - 2026-12-03 — Claude: rewrote PROJECT_STATE (clean status, next actions, D11/D12).
 - 2026-12-03 — Claude: merged #5 and #9 (contains #6-#8).
 - 2026-12-03 — Lead+Claude: first live run; Claude wrote SPEC-010.
