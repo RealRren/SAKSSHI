@@ -62,7 +62,7 @@ A working web app plus backend that runs the whole inspection:
 8. **Integrity checks** flag reused or near-duplicate images across houses and suspicious capture times.
 9. An **evidence report** in Sinhala, Tamil or English, versioned and SHA-256 hashed, printable to PDF.
 
-**Google AI products used:** Gemini API via Google AI Studio (`google-genai` SDK). Models: Gemini 3.8 Flash, with automatic fallback to Gemini 3.5 Flash-Lite.
+**Google AI products used:** Gemini API via Google AI Studio (`google-genai` SDK). Models: Gemini 3.8 Flash is the configured primary model, with automatic fallback to Gemini 3.5 Flash-Lite (`config/models.yaml`). In the only live run so far, Flash-Lite was the model that answered (3.8 Flash returned 503).
 
 **How you use Google AI**
 
@@ -101,7 +101,7 @@ Gemini analysing an inspection video is not new on its own. Insurers and earlier
 - **Live link:** **[FILL]** or "Not hosted; runs locally with one command (`python -m saakshi.serve`)."
 - **What works today:**
   - End to end: capture → Gemini extraction → frame validation → Gemini re-check → officer review with enforced frame viewing → measurements → rules engine → integrity flags → si/ta/en report.
-  - Live Gemini run confirmed on real photos. **[RESULTS]**: precision, recall, grounding rate and false positives on undamaged images, from `evaluation/RESULTS.md`, with sample size and the staged/real split.
+  - One live Gemini run on one real photo: it was answered by Flash-Lite and mislabelled peeling paint as structural cracking. The prompt fix is not yet re-run live. **[RESULTS]**: precision, recall, grounding rate and false positives on undamaged images, from `evaluation/RESULTS.md`, with sample size and the staged/real split.
   - Automated tests: **[FILL from CI]** pytest + Vitest, plus a repo hygiene check, running in GitHub Actions.
   - Integrity benchmark (`evaluation/INTEGRITY_RESULTS.md`): catches exact, resized, recompressed and brightened copies; does **not** catch 25% crops or re-filmed copies, and we report that.
   - Not yet: native-speaker review of the Sinhala/Tamil text; real GN field trial.
@@ -119,6 +119,7 @@ Gemini analysing an inspection video is not new on its own. Insurers and earlier
 - *Privacy* → pseudonymous IDs; NIC-like values rejected; raw media kept off the public repo (CI hygiene scan of full git history); no faces or ID documents in test data; written consent for real clips.
 - *Gaming* → reuse and near-duplicate checks across houses, clearly labelled as not forensic-grade.
 - *Policy ambiguity* → we flag it openly: the meaning of "65% of the entire structure" (s5.I vs s5.V weights) and the 1/150 vs 0.0067 discrepancy.
+- *Unverified rule-set* → `config/rules/ndrsc_drs_10_2026.yaml` is marked DRAFT. It has not yet been checked line by line against the guideline PDF by a second person (`verified_by: null`). Verification is pending; no committee should rely on it before that.
 
 **What's next**
 
