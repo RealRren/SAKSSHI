@@ -10,7 +10,7 @@ AI Kasthiram 2026 (DevFest Sri Lanka), Track 1: Government Digitalisation.
 
 ## The problem
 
-After the 2026 Ditwah floods and landslides, compensation depends on a technical
+After Cyclone Ditwah (Nov 2025) and the floods and landslides that followed, compensation depends on a technical
 assessment that a severely understaffed Grama Niladhari service produces by hand:
 about 11,500 officers cover 14,022 divisions, and committees are already working
 through tens of thousands of second-instalment cases
@@ -31,8 +31,10 @@ possible media reuse, and assemble a reproducible evidence report.
 
 **Does not:** decide eligibility, compensation or safety, or output an amount. It
 never says "eligible" or "approved". The only statuses are `criterion_met`,
-`criterion_not_met`, `needs_measurement`, `needs_nbro_certificate` and
-`refer_to_divisional_valuation_committee`; the decision text is "Final decision
+`criterion_not_met`, `needs_measurement`, `needs_nbro_certificate`,
+`refer_to_divisional_valuation_committee` and `insufficient_evidence` (the last is
+allowed by the rules file but is not in the five-status list; the team has not yet
+decided whether to keep it); the decision text is "Final decision
 rests with the Divisional Valuation Committee". It does not measure crack width,
 tilt or foundation length from video; those stay officer measurements.
 
@@ -42,7 +44,7 @@ tilt or foundation length from video; those stay officer measurements.
 | --- | --- | --- |
 | Frame index: ffmpeg frames, IDs, hashes, timestamps | Works | `tests/test_frames.py` |
 | Frame-ID grounding: unknown/unsent IDs rejected, second call re-checks each claim | Works | `tests/test_grounding.py`, `tests/api/test_inspection_flow.py` |
-| Gemini extraction of typed observations | Implemented; **live Gemini call not yet run in this repo** (offline canned client only) | `tests/test_extract.py`, `tests/test_llm.py` |
+| Gemini extraction of typed observations | Implemented; **one live Gemini run only** (one photo, answered by Gemini 3.5 Flash-Lite, result mislabelled as structural; prompt v3 fix **not yet re-run live**). Most tests use a canned client | `tests/test_extract.py`, `tests/test_llm.py` |
 | Guided phone capture: one clip per component, upload, analyse | Works | `web/src/__tests__/`, `tests/api/` |
 | Officer review: accept / edit / reject / add, mandatory frame views, audit log | Works | `tests/api/test_inspection_flow.py`, `web/src/__tests__/review.test.tsx` |
 | Rules engine: Guideline 10/2026 s5, per-criterion trace, boundaries | Works | `tests/rules/` (96 tests), `config/rules/ndrsc_drs_10_2026.yaml` |
@@ -53,7 +55,7 @@ tilt or foundation length from video; those stay officer measurements.
 | Evaluation runner: matching, P/R/F1, grounding, invalid IDs, latency, stability, κ | Works offline; **real-model numbers pending** | `tests/test_eval_*.py`, `evaluation/RESULTS.example.md` |
 | Tamil UI and Tamil report | Implemented; machine-drafted, **needs native-speaker review** | `web/src/i18n/ta.json`, `src/saakshi/report/i18n/ta.json`, `tests/test_i18n_parity.py` |
 
-`python -m pytest` currently reports **243 passed**; the web app has 22 Vitest
+`python -m pytest` currently reports **281 passed** (CI); the web app has 33 Vitest
 tests and a clean build. Most model tests use a canned client, so they prove the
 code paths, not Gemini's accuracy.
 
@@ -116,8 +118,8 @@ output with a red TEST MODE banner; it is for development only, never a demo.
 ## Testing
 
 ```bash
-python -m pytest                              # 219 offline tests
-cd web && npm test                            # 14 Vitest tests
+python -m pytest                              # 281 offline tests
+cd web && npm test                            # 33 Vitest tests
 cd web && npm run build                       # tsc --noEmit + vite build
 SAAKSHI_FAKE_LLM=1 python scripts/e2e_smoke.py   # one inspection, fake mode, ffmpeg
 python scripts/repo_hygiene.py                # scans all git history
@@ -165,8 +167,15 @@ repository, so no model accuracy number is claimed here.
 
 ## Limitations
 
-- No live Gemini run is recorded here; extraction and translation quality on real
-  clips are unmeasured until the lead runs the evaluation. The eval set is not
+- One live Gemini run is recorded: one photo, answered by Gemini 3.5 Flash-Lite, and
+  mislabelled as structural (see SPEC-010). The prompt fix is not yet re-run live.
+  Extraction and translation quality on real clips are unmeasured until the evaluation runs.
+- The rules file `config/rules/ndrsc_drs_10_2026.yaml` is marked DRAFT and has not been
+  verified line by line against the guideline PDF (`verified_by: null`).
+- The re-check uses the same model family as extraction, so it is a second call, not an
+  independent model.
+- The reviewer name in the `X-Reviewer` header is not authenticated, so the audit log
+  records a claimed name, not a verified identity. The eval set is not
   filmed yet (20–30 clips planned), and staged clips are not real disaster
   evidence.
 - Frame-ID grounding proves the citation exists, not that the claim is true; a
