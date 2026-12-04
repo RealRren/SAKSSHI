@@ -29,7 +29,14 @@ from ..extract import (
 from ..frames import Frame, extract_frames, file_sha256, probe_clip
 from ..grounding import recheck, validate_frame_ids
 from ..integrity import image_capture_time, refresh_integrity
-from ..llm import FilePart, LLMClient, TextPart, load_model_chains
+from ..llm import (
+    FilePart,
+    LLMClient,
+    LLMError,
+    ModelChainError,
+    TextPart,
+    load_model_chains,
+)
 from ..report import (
     COLOMBO,
     FINDING_STATUSES,
@@ -39,11 +46,12 @@ from ..report import (
 )
 from ..report.translate import target_for
 from ..rules import AssessmentInput, evaluate, load_ruleset
-from ..schemas import COMPONENTS, Observation, VoiceNoteResult
+from ..schemas import COMPONENTS, Observation, RecheckResult, VoiceNoteResult
 from ..store import PENDING_REVIEW_STATUSES, Store
 from ..trace import Tracer
 from .deps import (
     fake_llm_enabled,
+    max_upload_bytes,
     get_data_dir,
     get_llm_client,
     get_optional_llm_client,
@@ -420,7 +428,15 @@ def upload_clip(
             ),
         )
 
-    data = file.file.read()
+    data = file.file.read(max_upload_bytes() + 1)
+    if len(data) > max_upload_bytes():
+        raise HTTPException(
+            status_code=413,
+            detail={
+                "code": "too_large",
+                "message": f"file is larger than {max_upload_bytes() // (1024 * 1024)} MB",
+            },
+        )
     if not data:
         raise HTTPException(status_code=422, detail="uploaded file is empty")
     sha256 = hashlib.sha256(data).hexdigest()
@@ -558,6 +574,23 @@ def upload_clip(
     }
 
 
+def _failed_attempts(client: LLMClient) -> int:
+    """Failed attempts in the client's last call (FallbackClient only; 0 otherwise)."""
+    return len(getattr(client, "last_attempts", None) or [])
+
+
+def _model_error_detail(exc: LLMError) -> dict[str, Any]:
+    attempts = [
+        {"model": a.model, "attempt": a.attempt, "error": a.error}
+        for a in getattr(exc, "attempts", ())
+    ]
+    return {
+        "code": "models_busy" if isinstance(exc, ModelChainError) else "model_error",
+        "message": str(exc).splitlines()[0][:300],
+        "attempts": attempts,
+    }
+
+
 @router.post("/inspections/{inspection_id}/components/{component}/extract")
 def extract_component(
     inspection_id: str,
@@ -588,26 +621,41 @@ def extract_component(
         prompt_text=prompt_text,
     )
 
+    retries = 0
+    try:
+        run = run_extraction(
+            frames,
+            component,
+            client,
+            extraction_chain,
+            tracer=tracer,
+            prompt_file=prompt_file,
+            note=note_text,
+        )
+    except LLMError as exc:
+        raise HTTPException(status_code=503, detail=_model_error_detail(exc)) from exc
+    retries += _failed_attempts(client)
+
+    # SPEC-011: supersede only after a successful extraction, so a model outage
+    # never leaves a component with its earlier pending findings hidden.
     superseded = store.pending_model_observations(inspection_id, component)
     superseded_ids = [row["id"] for row in superseded]
     store.supersede_observations(superseded_ids)
 
-    run = run_extraction(
-        frames,
-        component,
-        client,
-        extraction_chain,
-        tracer=tracer,
-        prompt_file=prompt_file,
-        note=note_text,
-    )
-
     models_used: list[str] = [run.model]
     stored: list[dict[str, Any]] = []
     for observation in run.observations:
-        result = recheck(observation, frames_by_id, client, recheck_chain, tracer=tracer)
-        # SPEC-010: store the model that actually answered, not the configured one.
-        used = tracer.last_model or str(recheck_chain)
+        try:
+            result = recheck(observation, frames_by_id, client, recheck_chain, tracer=tracer)
+            # SPEC-010: store the model that actually answered, not the configured one.
+            used = tracer.last_model or str(recheck_chain)
+        except LLMError as exc:
+            # SPEC-011: a failed re-check never drops the finding; it stays unverified.
+            result = RecheckResult(
+                supported="unclear", reason=f"re-check unavailable: {type(exc).__name__}"
+            )
+            used = run.model
+        retries += _failed_attempts(client)
         if used not in models_used:
             models_used.append(used)
         status = "proposed" if result.supported == "yes" else "unverified"
@@ -668,6 +716,7 @@ def extract_component(
         ],
         "superseded_observation_ids": superseded_ids,
         "not_observable": run.not_observable,
+        "retries": retries,
     }
 
 

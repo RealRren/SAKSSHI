@@ -16,6 +16,16 @@ REVIEWER_HEADER = "X-Reviewer"
 FAKE_LLM_ENV = "SAAKSHI_FAKE_LLM"
 
 
+DEFAULT_MAX_UPLOAD_MB = 200
+
+
+def max_upload_bytes() -> int:
+    """Upload cap (SPEC-011): SAAKSHI_MAX_UPLOAD_MB, default 200 MB."""
+    raw = (os.environ.get("SAAKSHI_MAX_UPLOAD_MB") or "").strip()
+    megabytes = int(raw) if raw.isdigit() and int(raw) > 0 else DEFAULT_MAX_UPLOAD_MB
+    return megabytes * 1024 * 1024
+
+
 def fake_llm_enabled() -> bool:
     """`SAAKSHI_FAKE_LLM=1` swaps in canned model output. Tests and UI dev only."""
     return os.environ.get(FAKE_LLM_ENV, "").strip().lower() in ("1", "true", "yes", "on")

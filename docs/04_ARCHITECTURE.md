@@ -146,3 +146,26 @@ flowchart TD
     Review --> Report
     Report --> Committee
 ```
+
+## Landscape overview (submission diagram)
+
+![Saakshi architecture, landscape](architecture-landscape.png)
+
+```mermaid
+flowchart LR
+  P["📱 GN's phone browser<br/>si / ta / en"] --> B["Backend<br/>FastAPI + ffmpeg<br/>frame index"]
+  B --> G["Gemini extracts findings<br/>each citing frame IDs"]
+  G --> V{"Code checks<br/>cited frames exist"}
+  V -- "no" --> X["Rejected<br/>never a finding"]
+  V -- "yes" --> K["Gemini re-checks<br/>only the cited frames"]
+  K --> O["Officer review<br/>must open evidence<br/>+ measurements"]
+  O --> R["Rules engine<br/>NDRSC Guideline 10/2026<br/>plain code, no AI"]
+  R --> E["Evidence report<br/>si / ta / en, hashed"]
+  E --> C["Divisional Valuation<br/>Committee decides"]
+  I["Integrity checks<br/>reused photos,<br/>capture times"] -.-> E
+  B -.-> I
+  classDef ai fill:#e8f0fe,stroke:#1a73e8,stroke-width:2px;
+  classDef human fill:#e6f4ea,stroke:#188038,stroke-width:2px;
+  class G,K ai
+  class O,C human
+```
