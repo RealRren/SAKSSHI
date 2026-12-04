@@ -57,6 +57,28 @@ def create_server_app(
     return app
 
 
+def print_phone_url(port: int) -> str | None:
+    """SPEC-011: show the LAN URL, plus a terminal QR code when `qrcode` is installed."""
+    from .doctor import lan_ip
+
+    address = lan_ip()
+    if not address:
+        print("No LAN address found. Open the PC's Wi-Fi IP on port", port, "from the phone.")
+        return None
+    url = f"http://{address}:{port}"
+    print(f"Open on your phone (same Wi-Fi): {url}")
+    print("Windows Firewall may ask once to allow Python on private networks: allow it.")
+    try:
+        import qrcode  # optional extra
+
+        qr = qrcode.QRCode(border=1)
+        qr.add_data(url)
+        qr.print_ascii(invert=True)
+    except ImportError:
+        pass
+    return url
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Serve the Saakshi web app and API on one port.")
     parser.add_argument(
@@ -67,9 +89,15 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--host", default=os.environ.get("SAAKSHI_HOST") or "127.0.0.1")
     parser.add_argument("--web-dist", default=DEFAULT_WEB_DIST)
+    parser.add_argument(
+        "--lan", action="store_true", help="listen on all interfaces and print the phone URL"
+    )
     args = parser.parse_args(argv)
 
     app = create_server_app(args.web_dist)
+    if args.lan:
+        args.host = "0.0.0.0"
+        print_phone_url(args.port)
     print(f"Saakshi on http://{args.host}:{args.port} (app + API, data in SAAKSHI_DATA_DIR)")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 

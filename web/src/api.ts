@@ -136,6 +136,7 @@ export const api = {
       rejected: { reason: string; observation: ObservationPayload }[];
       not_observable: string[];
       superseded_observation_ids: number[];
+      retries?: number;
     }>(`/inspections/${encodeURIComponent(id)}/components/${encodeURIComponent(component)}/extract`, {
       ...json({}),
       timeoutMs: EXTRACT_TIMEOUT_MS,

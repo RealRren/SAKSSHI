@@ -21,6 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "hypothesis", "httpx"]
+lan = ["qrcode"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

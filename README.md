@@ -96,6 +96,12 @@ export GEMINI_API_KEY=...               # never commit it
 .venv/bin/python -m saakshi.serve --port 8000     # .venv/Scripts/python.exe on Windows
 ```
 
+Before a demo, run `python -m saakshi.doctor`: it checks ffmpeg, the web build,
+fonts, the key and test mode, and makes one tiny live call per model chain to
+show which model answers now (`--offline` skips the live calls). For a phone,
+`python -m saakshi.serve --lan` prints the phone URL (and a QR code if you
+`pip install -e ".[lan]"`).
+
 Both setup scripts create `.venv` if needed, `pip install -e ".[dev]"`, `npm ci`
 and `npm run build` in `web/`, check ffmpeg, and are safe to re-run.
 
