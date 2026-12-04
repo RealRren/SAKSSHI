@@ -23,7 +23,11 @@ from PIL import Image
 from .. import PROJECT_ROOT
 from ..frames import format_timestamp
 from ..rules.loader import Ruleset
-from ..schemas import COMPONENTS
+from ..schemas import (
+    COMPONENTS,
+    is_non_indicator_code,
+    observation_code_label,
+)
 from .translate import TRANSLATE_PROMPT_FILE, target_for, translate_descriptions
 
 UNIT_DIR = Path(__file__).resolve().parent
@@ -133,8 +137,13 @@ def _findings_groups(
     frames: dict[str, dict[str, Any]],
     parameters: dict[str, str],
     translations: dict[str, str] | None,
+    lang: str,
 ) -> list[_Group]:
-    """Only accepted, edited and officer-added observations are findings."""
+    """Only accepted, edited and officer-added observations are findings.
+
+    A finding whose code is not an NBRO guideline indicator (SPEC-010) is marked
+    `other`: the report shows it separately, never among the indicators.
+    """
     groups: list[_Group] = []
     for component in COMPONENTS:
         group = _Group(component, _label(parameters, f"component.{component}", component))
@@ -145,17 +154,19 @@ def _findings_groups(
                 continue
             payload = json.loads(row["payload_json"])
             sinhala = (translations or {}).get(payload["description_en"])
+            code = payload["indicator_code"]
             group.findings.append(
                 {
-                    "indicator_label": _label(
-                        parameters,
-                        f"indicator.{payload['indicator_code']}",
-                        payload["indicator_code"],
+                    "indicator_label": (
+                        observation_code_label(code, lang)
+                        or _label(parameters, f"indicator.{code}", code)
                     ),
-                    "indicator_code": payload["indicator_code"],
+                    "indicator_code": code,
+                    "other": is_non_indicator_code(code),
                     "description": sinhala or payload["description_en"],
                     "description_en": payload["description_en"],
                     "translated": bool(sinhala),
+                    "model": row.get("model") or "",
                     "visibility": _label(
                         parameters, f"visibility.{payload['visibility']}", payload["visibility"]
                     ),
@@ -414,7 +425,18 @@ def build_report(
     sections = list(dict.fromkeys(criterion.section for criterion in ruleset.criteria))
     weighted = result.get("weighted_damage") or {}
     percent = weighted.get("percent")
-    groups = _findings_groups(observations, frames, parameters, translations)
+    groups = _findings_groups(observations, frames, parameters, translations, lang)
+    # SPEC-010: non-indicator observations are listed apart from the indicators.
+    findings_groups: list[_Group] = []
+    other_damage: list[_Group] = []
+    for group in groups:
+        base = {"component": group.component, "label": group.label}
+        indicators = [row for row in group.findings if not row.get("other")]
+        others = [row for row in group.findings if row.get("other")]
+        if indicators:
+            findings_groups.append(_Group(**base, findings=list(indicators)))
+        if others:
+            other_damage.append(_Group(**base, findings=list(others)))
     context = {
         "lang": lang,
         "l": parameters,
@@ -453,8 +475,15 @@ def build_report(
                 "label": group.label,
                 "findings": group.findings,
             }
-            for group in groups
-            if group.findings
+            for group in findings_groups
+        ],
+        "other_damage": [
+            {
+                "component": group.component,
+                "label": group.label,
+                "findings": group.findings,
+            }
+            for group in other_damage
         ],
         "empty_components": [group.label for group in groups if not group.findings],
         "translation_note": translation_note,

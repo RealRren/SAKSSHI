@@ -35,6 +35,8 @@ class Tracer:
         self.prompt_text = (
             prompt_text if prompt_text is not None else load_prompt(Path(prompt_file).name)
         )
+        # The model that actually answered (SPEC-010: a fallback may have run).
+        self.last_model: str | None = None
 
     @property
     def trace_path(self) -> Path:
@@ -64,8 +66,12 @@ class Tracer:
         finally:
             latency_ms = (time.perf_counter() - started) * 1000
             usage = getattr(client, "last_usage", None)
+            answered = getattr(client, "last_model", None)
+            actual = answered if isinstance(answered, str) and answered else str(model)
+            self.last_model = actual
             self.write(
-                model=model,
+                model=actual,
+                requested_model=str(model),
                 prompt_sha256=sha256_text(
                     prompt_text if prompt_text is not None else self.prompt_text
                 ),
@@ -82,6 +88,7 @@ class Tracer:
         self,
         *,
         model: str,
+        requested_model: str | None = None,
         prompt_sha256: str,
         raw_text: str | None,
         parsed: BaseModel | None,
@@ -95,6 +102,7 @@ class Tracer:
         record: dict[str, Any] = {
             "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "model": model,
+            "requested_model": requested_model or model,
             "prompt_file": prompt_file or self.prompt_file,
             "prompt_sha256": prompt_sha256,
             "input_frame_ids": input_frame_ids,

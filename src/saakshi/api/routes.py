@@ -29,7 +29,7 @@ from ..extract import (
 from ..frames import Frame, extract_frames, file_sha256, probe_clip
 from ..grounding import recheck, validate_frame_ids
 from ..integrity import image_capture_time, refresh_integrity
-from ..llm import FilePart, LLMClient, TextPart, load_models
+from ..llm import FilePart, LLMClient, TextPart, load_model_chains
 from ..report import (
     COLOMBO,
     FINDING_STATUSES,
@@ -574,7 +574,9 @@ def extract_component(
     frames = _frames(rows)
     frames_by_id = {frame.frame_id: frame for frame in frames}
 
-    model = load_models()["extraction"]
+    chains = load_model_chains()
+    extraction_chain = chains["extraction"]
+    recheck_chain = chains["recheck"]
     # SPEC-009: the latest note is context for the model, never evidence.
     note_text = _note_text(store.latest_note(inspection_id, component))
     prompt_file = DEFAULT_EXTRACT_PROMPT
@@ -594,15 +596,20 @@ def extract_component(
         frames,
         component,
         client,
-        model,
+        extraction_chain,
         tracer=tracer,
         prompt_file=prompt_file,
         note=note_text,
     )
 
+    models_used: list[str] = [run.model]
     stored: list[dict[str, Any]] = []
     for observation in run.observations:
-        result = recheck(observation, frames_by_id, client, model, tracer=tracer)
+        result = recheck(observation, frames_by_id, client, recheck_chain, tracer=tracer)
+        # SPEC-010: store the model that actually answered, not the configured one.
+        used = tracer.last_model or str(recheck_chain)
+        if used not in models_used:
+            models_used.append(used)
         status = "proposed" if result.supported == "yes" else "unverified"
         observation_id = store.add_observation(
             inspection_id=inspection_id,
@@ -611,7 +618,7 @@ def extract_component(
             source="model",
             review_status=status,
             recheck=result.model_dump(mode="json"),
-            model=model,
+            model=used,
             prompt_sha256=run.prompt_sha256,
         )
         stored.append({"id": observation_id, "review_status": status})
@@ -635,7 +642,8 @@ def extract_component(
         before={"superseded_observation_ids": superseded_ids},
         after={
             "component": component,
-            "model": model,
+            "model": run.model,
+            "models_used": models_used,
             "prompt_file": run.prompt_file,
             "prompt_sha256": run.prompt_sha256,
             "sent_frame_ids": run.sent_frame_ids,
@@ -647,7 +655,8 @@ def extract_component(
     return {
         "inspection_id": inspection_id,
         "component": component,
-        "model": model,
+        "model": run.model,
+        "models_used": models_used,
         "prompt_file": run.prompt_file,
         "prompt_sha256": run.prompt_sha256,
         "officer_note_used": bool(note_text),
@@ -798,7 +807,7 @@ def add_note(
             "error": "no model client is configured",
         }
     else:
-        model = load_models()["voice"]
+        model = load_model_chains()["voice"]
         prompt_text = load_prompt("voice_v2.md")
         tracer = Tracer(
             inspection_id,
@@ -1044,7 +1053,7 @@ def create_report(
     translator = None
     target = target_for(body.lang)
     if target is not None and client is not None:
-        model = load_models()["translation"]
+        model = load_model_chains()["translation"]
         tracer = Tracer(
             inspection_id,
             directory=data_dir / "traces",

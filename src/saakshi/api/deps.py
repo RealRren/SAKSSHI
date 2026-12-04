@@ -8,7 +8,7 @@ from typing import Iterator
 
 from fastapi import Header, HTTPException, Request
 
-from ..llm import CannedClient, GeminiClient, LLMClient
+from ..llm import CannedClient, FallbackClient, GeminiClient, LLMClient, load_model_chains
 from ..store import Store
 
 DEFAULT_DATA_DIR = "data/raw"
@@ -71,9 +71,14 @@ def get_optional_llm_client() -> LLMClient | None:
 
 
 def get_llm_client() -> LLMClient:
-    """The real model client only when GEMINI_API_KEY is set; tests override this."""
+    """The real model client only when GEMINI_API_KEY is set; tests override this.
+
+    Every call goes through FallbackClient: per-model retries and the configured
+    fallback chain (SPEC-010). A request that used a fallback records that model.
+    """
+    chains = load_model_chains()
     if fake_llm_enabled():
-        return CannedClient()
+        return FallbackClient(CannedClient(), chains)
     if not (os.environ.get("GEMINI_API_KEY") or "").strip():
         raise HTTPException(
             status_code=503,
@@ -83,6 +88,6 @@ def get_llm_client() -> LLMClient:
             ),
         )
     try:
-        return GeminiClient()
+        return FallbackClient(GeminiClient(), chains)
     except Exception as exc:  # pragma: no cover - configuration failure
         raise HTTPException(status_code=503, detail=str(exc)) from exc

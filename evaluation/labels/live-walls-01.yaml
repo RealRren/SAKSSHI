@@ -1,0 +1,25 @@
+# Label-only entry from the first live run (3 Dec, free-tier key): one photo of a
+# wall showing peeling paint and damp marks. The photo is NOT committed (privacy),
+# so this file documents what a correct answer should be; it cannot be scored
+# until the image is provided locally as live-walls-01.jpg.
+#
+# The run's model answer was wall_cracking_or_spalling (an NBRO structural signal)
+# with high confidence. The labels below are the officer's reading of the photo.
+clip_id: live-walls-01
+source: real
+component: walls
+building_type: load_bearing_wall_building
+annotator: lead (live run, 3 Dec 2026)
+fps: 1.0
+note: >-
+  Peeling paint and damp marks on the wall. No crack in masonry or concrete is
+  visible in the photo.
+items:
+  - indicator_code: surface_finish_damage
+    frame_start: 0
+    frame_end: 0
+    visibility: visible
+  - indicator_code: damp_or_water_staining
+    frame_start: 0
+    frame_end: 0
+    visibility: visible

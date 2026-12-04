@@ -4,17 +4,40 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol, Sequence, TypeVar
+from typing import Any, Callable, Mapping, Protocol, Sequence, TypeVar
 
 from pydantic import BaseModel
 
 from . import SaakshiError, load_yaml
 
 DEFAULT_CONFIG_PATH = "config/models.yaml"
-MODEL_KEYS = ("extraction", "comparison", "voice", "translation")
+MODEL_KEYS = ("extraction", "recheck", "comparison", "voice", "translation")
+
+# SPEC-010 reliability: what a failed call means for retry and fallback.
+RETRY_STATUSES: frozenset[int] = frozenset({429})
+FALLBACK_STATUSES: frozenset[int] = frozenset({404})
+FATAL_STATUSES: frozenset[int] = frozenset({400, 401, 403})
+MAX_ATTEMPTS = 3
+BASE_DELAY_S = 1.0
+JITTER_FRACTION = 0.25
+NETWORK_ERROR_MARKERS = (
+    "timeout",
+    "timed out",
+    "deadline exceeded",
+    "connection reset",
+    "connection aborted",
+    "connection refused",
+    "connection error",
+    "temporarily unavailable",
+    "service unavailable",
+    "network is unreachable",
+    "dns",
+)
 
 
 class LLMError(SaakshiError):
@@ -49,15 +72,159 @@ class LLMClient(Protocol):
 
 
 def load_models(path: str | Path | None = None) -> dict[str, str]:
-    """Model names come only from config/models.yaml."""
-    data = load_yaml(path or DEFAULT_CONFIG_PATH)
+    """Primary model names, one per role, from config/models.yaml only."""
+    target = path or DEFAULT_CONFIG_PATH
+    data = load_yaml(target)
     models: dict[str, str] = {}
     for key in MODEL_KEYS:
         value = data.get(key)
         if not value or not isinstance(value, str):
-            raise SaakshiError(f"{path or DEFAULT_CONFIG_PATH} is missing a model name for {key!r}")
+            raise SaakshiError(f"{target} is missing a model name for {key!r}")
         models[key] = value
     return models
+
+
+class ModelChain(str):
+    """A role's model name plus its fallbacks.
+
+    Subclasses str so the primary name can be stored, logged and cached exactly as
+    before; `.models` is what the retry/fallback client actually tries in order.
+    """
+
+    role: str
+    primary: str
+    fallbacks: tuple[str, ...]
+
+    def __new__(cls, role: str, primary: str, fallbacks: Sequence[str] = ()) -> ModelChain:
+        ordered = tuple(dict.fromkeys(name for name in fallbacks if name and name != primary))
+        instance = str.__new__(cls, primary)
+        instance.role = role
+        instance.primary = primary
+        instance.fallbacks = ordered
+        return instance
+
+    @property
+    def models(self) -> tuple[str, ...]:
+        return (self.primary, *self.fallbacks)
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging aid
+        return f"ModelChain({self.role!r}, {self.primary!r}, {list(self.fallbacks)!r})"
+
+
+def load_model_chains(path: str | Path | None = None) -> dict[str, ModelChain]:
+    """Role -> ModelChain, including `<role>_fallbacks`, from config/models.yaml."""
+    target = path or DEFAULT_CONFIG_PATH
+    data = load_yaml(target)
+    chains: dict[str, ModelChain] = {}
+    for role in MODEL_KEYS:
+        primary = data.get(role)
+        if not primary or not isinstance(primary, str):
+            raise SaakshiError(f"{target} is missing a model name for {role!r}")
+        fallbacks = data.get(f"{role}_fallbacks", [])
+        if fallbacks is None:
+            fallbacks = []
+        if not isinstance(fallbacks, list) or any(
+            not isinstance(name, str) or not name.strip() for name in fallbacks
+        ):
+            raise SaakshiError(
+                f"{target}: {role}_fallbacks must be a list of model names"
+            )
+        chains[role] = ModelChain(role, primary, fallbacks)
+    return chains
+
+
+def resolve_model_chain(
+    value: str | ModelChain | None, role: str, chains: Mapping[str, ModelChain] | None = None
+) -> ModelChain:
+    """`--model` may name a role, repeat a configured model name, or be a literal."""
+    table = dict(chains or load_model_chains())
+    if value is None:
+        return table[role]
+    if isinstance(value, ModelChain):
+        return value
+    text = value.strip()
+    if not text:
+        raise SaakshiError("--model must be a config role or a model name")
+    if text in table:
+        return table[text]
+    # A literal model name has no configured fallbacks: it is used as given.
+    return ModelChain(role, text)
+
+
+def http_status(exc: BaseException) -> int | None:
+    """The HTTP status an exception carries, if any (google-genai and friends)."""
+    for attribute in ("status_code", "code"):
+        value = getattr(exc, attribute, None)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+    response = getattr(exc, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int):
+        return status
+    match = re.search(r"\b(?:4\d{2}|5\d{2})\b", str(exc))
+    if match:
+        return int(match.group(0))
+    return None
+
+
+def error_kind(exc: BaseException) -> str:
+    """`retry` (same model again), `fallback` (next model) or `fatal` (give up)."""
+    status = http_status(exc)
+    if status is not None:
+        if status in FATAL_STATUSES:
+            return "fatal"
+        if status in FALLBACK_STATUSES:
+            return "fallback"
+        if status in RETRY_STATUSES or 500 <= status < 600:
+            return "retry"
+        return "fatal"
+    if isinstance(exc, (ConnectionError, TimeoutError)):
+        return "retry"
+    text = str(exc).lower()
+    if any(marker in text for marker in NETWORK_ERROR_MARKERS):
+        return "retry"
+    return "fatal"
+
+
+class ModelCallError(LLMError):
+    """One model call failed; `status` keeps the HTTP code for retry decisions."""
+
+    def __init__(self, message: str, *, model: str, status: int | None) -> None:
+        super().__init__(message)
+        self.model = model
+        self.status = status
+
+
+@dataclass(frozen=True)
+class ModelAttempt:
+    model: str
+    attempt: int
+    error: str
+
+
+class ModelChainError(LLMError):
+    """Every model in the chain failed; the message lists each model's last error."""
+
+    def __init__(self, role: str, attempts: Sequence[ModelAttempt], last: BaseException) -> None:
+        self.role = role
+        self.attempts = tuple(attempts)
+        self.last_error = last
+        lines: list[str] = []
+        for model in dict.fromkeys(attempt.model for attempt in attempts):
+            mine = [attempt for attempt in attempts if attempt.model == model]
+            lines.append(f"{model} ({len(mine)} attempt(s)): {mine[-1].error}")
+        super().__init__(f"every model failed for {role}: " + "; ".join(lines))
+
+
+def backoff_seconds(attempt: int, *, jitter: Callable[[float], float] | None = None) -> float:
+    """1 s, 2 s, 4 s ... with +/-25% jitter; `attempt` is the failed attempt number."""
+    delay = BASE_DELAY_S * (2 ** (attempt - 1))
+    spread = jitter or (lambda value: random.uniform(1 - JITTER_FRACTION, 1 + JITTER_FRACTION) * value)
+    return max(0.0, float(spread(delay)))
 
 
 MIME_OVERRIDES = {
@@ -122,7 +289,12 @@ class GeminiClient:
                 ),
             )
         except Exception as exc:
-            raise LLMError(f"Gemini call failed (model={model}): {exc}") from exc
+            # Keep the HTTP status: the retry/fallback client decides from it.
+            raise ModelCallError(
+                f"Gemini call failed (model={model}): {exc}",
+                model=model,
+                status=http_status(exc),
+            ) from exc
 
         self.last_usage = self._usage(response)
         raw_text = getattr(response, "text", None) or ""
@@ -282,3 +454,103 @@ class FakeClient:
         if isinstance(item, str):
             return item, schema.model_validate_json(item)
         return json.dumps(item), schema.model_validate(item)
+
+
+def client_kind(client: LLMClient) -> str:
+    """The underlying client's class name, looking through wrappers."""
+    inner = getattr(client, "inner_name", None)
+    if isinstance(inner, str):
+        return inner
+    return type(client).__name__
+
+
+class FallbackClient:
+    """Retry and model fallback for every call (SPEC-010 section 1).
+
+    For one model: 3 attempts on a retryable error (429, 5xx, network), sleeping
+    1 s then 2 s with +/-25% jitter. Once its attempts are spent, the next model in
+    the chain is tried. A 404 (model gone for this account) skips straight to the
+    next model. A 400/401/403 fails immediately: no retry, no fallback.
+
+    `sleeper` and `jitter` are injectable so tests never wait.
+    """
+
+    def __init__(
+        self,
+        client: LLMClient,
+        chains: Mapping[str, ModelChain] | None = None,
+        *,
+        attempts: int = MAX_ATTEMPTS,
+        sleeper: Callable[[float], None] = time.sleep,
+        jitter: Callable[[float], float] | None = None,
+    ) -> None:
+        if attempts < 1:
+            raise SaakshiError(f"attempts must be >= 1, got {attempts}")
+        self.client = client
+        self.chains: dict[str, ModelChain] = dict(chains or load_model_chains())
+        self.attempts = attempts
+        self._sleep = sleeper
+        self._jitter = jitter
+        self.last_model: str | None = None
+        self.last_attempts: list[ModelAttempt] = []
+        self.sleeps: list[float] = []
+        self._by_name: dict[str, ModelChain] = {}
+        for chain in self.chains.values():
+            for name in chain.models:
+                self._by_name.setdefault(name, chain)
+
+    @property
+    def inner_name(self) -> str:
+        return type(self.client).__name__
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        return getattr(self.client, "calls", [])
+
+    @property
+    def last_usage(self) -> dict[str, int] | None:
+        usage = getattr(self.client, "last_usage", None)
+        return usage if isinstance(usage, dict) else None
+
+    def models_for(self, model: str | ModelChain) -> tuple[str, ...]:
+        """The ordered models to try: an explicit chain, a configured name, or one name."""
+        if isinstance(model, ModelChain):
+            return model.models
+        text = str(model).strip()
+        if not text:
+            raise SaakshiError("no model given")
+        chain = self.chains.get(text) or self._by_name.get(text)
+        return chain.models if chain is not None else (text,)
+
+    def generate_structured(
+        self, parts: Sequence[Part], schema: type[TModel], model: str
+    ) -> tuple[str, TModel]:
+        role = model.role if isinstance(model, ModelChain) else str(model)
+        models = self.models_for(model)
+        attempts: list[ModelAttempt] = []
+        last: BaseException | None = None
+        for name in models:
+            for attempt in range(1, self.attempts + 1):
+                try:
+                    result = self.client.generate_structured(parts, schema, name)
+                except Exception as exc:  # noqa: BLE001 - classified below
+                    last = exc
+                    attempts.append(
+                        ModelAttempt(name, attempt, f"{type(exc).__name__}: {exc}")
+                    )
+                    self.last_attempts = attempts
+                    kind = error_kind(exc)
+                    if kind == "fatal":
+                        raise ModelChainError(role, attempts, exc) from exc
+                    if kind == "retry" and attempt < self.attempts:
+                        delay = backoff_seconds(attempt, jitter=self._jitter)
+                        self.sleeps.append(delay)
+                        self._sleep(delay)
+                        continue
+                    break
+                else:
+                    self.last_model = name
+                    self.last_attempts = attempts
+                    return result
+        assert last is not None  # the loops always record an error before exiting
+        raise ModelChainError(role, attempts, last) from last

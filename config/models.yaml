@@ -1,9 +1,19 @@
-# Model names for the spike harness. Never inline a model name in code.
+# Model names and fallback chains. Never inline a model name in code.
 # extraction: frame -> observations (E1, E2, E3, E7)
+# recheck:    second, independent check of one observation's cited frames (D2)
 # comparison: E6 model comparison
 # voice:      Sinhala/Tamil voice notes (E5)
-# translation: observation descriptions -> Sinhala, for the evidence report (D10)
+# translation: observation descriptions -> Sinhala/Tamil, for the evidence report (D10)
+#
+# A role is tried first; <role>_fallbacks are tried in order when its retries are
+# exhausted on a retryable error (429, 5xx, network) or when it answers 404 (the
+# model is gone for this account). Retries and backoff live in llm.FallbackClient.
 extraction: gemini-3.8-flash
-comparison: gemini-4-argon
+extraction_fallbacks: [gemini-3.5-flash-lite]
+recheck: gemini-3.8-flash
+recheck_fallbacks: [gemini-3.5-flash-lite]
+comparison: gemini-4-carbon
 voice: gemini-3.8-flash
+voice_fallbacks: [gemini-3.5-flash-lite]
 translation: gemini-3.8-flash
+translation_fallbacks: [gemini-3.5-flash-lite]
