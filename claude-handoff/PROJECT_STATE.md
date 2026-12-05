@@ -1,6 +1,6 @@
 # PROJECT_STATE — Saakshi
 
-Last updated: 2026-12-04 12:50 (Asia/Colombo) by Claude
+Last updated: 2026-12-05 (Asia/Colombo) by Claude
 Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 > Owned by Claude (architect/reviewer). Updated after every PR review.
@@ -24,7 +24,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
   - `gemini-3.5-flash-lite`: 1 grounded observation, recheck yes
   - 3.8-flash and 3.6-flash returned 503; 4-argon returned 404 (replaced by 4-carbon)
   - **Mislabel:** peeling paint and damp were coded as structural `wall_cracking_or_spalling`
-- SPEC-010 and SPEC-011 merged (SPEC-011 was built by Claude: doctor, --lan, outage handling, landscape diagram). **All PRs #1–#11 merged; no open PRs.**
+- SPEC-010 and SPEC-011 merged (SPEC-011 was built by Claude: doctor, --lan, outage handling, landscape diagram). **All PRs #1–#13 merged; no open PRs.**
 - Freebuff has no open task. Software is feature-complete; remaining work is data, video and submission.
 - Lead's local helper `F:\SAKSSHI\saakshi.cmd` (menu: update, live test, eval, serve, key; asks for the key once and saves it with setx).
 - Claude drafted `docs/submission/SUBMISSION_DRAFT.md` and `DEMO_SCRIPT.md` (4 Dec). The deadline is still **10 Dec 23:59** (re-checked 4 Dec); **teams lock 5 Dec 23:59**.
@@ -91,6 +91,7 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 ## 6. Session log (one line per session, newest first)
 
 - 2026-12-04 — Claude: labelled 4 more photos (7 total); wrote NEXT_CHAT_PROMPT.md.
+- 2026-12-05 — Claude: merged #12 (upload progress, built in Antigravity) and #13 (docs consistency and opentelemetry pin); rebuilt the judge zip.
 - 2026-12-04 — Claude: merged #11; labelled 3 real items; removed a leaking note from live-walls-01; freeze moved to 9 Dec.
 - 2026-12-04 — Claude: merged #10; built SPEC-011 itself; made saakshi.cmd.
 - 2026-12-04 — Claude: reviewed #10 (PASS); drafted the submission and demo script.
