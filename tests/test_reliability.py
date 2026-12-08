@@ -9,7 +9,7 @@ from typing import Any, Sequence
 
 import pytest
 
-from saakshi.extract import DEFAULT_EXTRACT_PROMPT, EXTRACT_PROMPT_V3, prompt_file_for
+from saakshi.extract import DEFAULT_EXTRACT_PROMPT, EXTRACT_PROMPT_V3, EXTRACT_PROMPT_V4, prompt_file_for
 from saakshi.llm import (
     FallbackClient,
     ModelChain,
@@ -200,3 +200,14 @@ def test_trace_records_the_model_that_actually_answered(tmp_path: Path) -> None:
     assert record["model"] == "model-b"
     assert record["requested_model"] == "model-a"
     assert tracer.last_model == "model-b"
+
+
+def test_extract_v4_prompt_is_registered_and_adds_door_roof_damp_rules() -> None:
+    # SPEC-012: v4 is v3 plus door, window, roof covering and damp rules.
+    assert prompt_file_for("extract_v4") == EXTRACT_PROMPT_V4
+    text = Path(EXTRACT_PROMPT_V4).read_text(encoding="utf-8")
+    assert "door_or_window_damage" in text
+    assert "roof_covering_damage" in text
+    assert "damp_or_water_staining" in text
+    assert "Officer note (if one is supplied):" in text
+
