@@ -22,17 +22,19 @@ from .trace import Tracer, sha256_text
 EXTRACT_PROMPT_FILE = "prompts/extract_v1.md"
 EXTRACT_PROMPT_V2 = "prompts/extract_v2.md"
 EXTRACT_PROMPT_V3 = "prompts/extract_v3.md"
+EXTRACT_PROMPT_V4 = "prompts/extract_v4.md"
 # Prompt versions the API/eval can ask for (SPEC-010: v3 separates structural
 # damage from finish, damp and other non-indicator damage).
 EXTRACT_PROMPTS: dict[str, str] = {
     "extract_v1": EXTRACT_PROMPT_FILE,
     "extract_v2": EXTRACT_PROMPT_V2,
     "extract_v3": EXTRACT_PROMPT_V3,
+    "extract_v4": EXTRACT_PROMPT_V4,
 }
 # Which version the app (and the eval, unless --prompt says otherwise) uses.
 PROMPT_CONFIG_PATH = "config/eval.yaml"
 PROMPT_CONFIG_KEY = "prompt"
-NOTE_PROMPTS: tuple[str, ...] = (EXTRACT_PROMPT_V2, EXTRACT_PROMPT_V3)
+NOTE_PROMPTS: tuple[str, ...] = (EXTRACT_PROMPT_V2, EXTRACT_PROMPT_V3, EXTRACT_PROMPT_V4)
 DEFAULT_MAX_FRAMES = 60
 OFFICER_NOTE_DELIMITER_START = "<<< OFFICER NOTE (context, not evidence)"
 OFFICER_NOTE_DELIMITER_END = "END OFFICER NOTE >>>"
