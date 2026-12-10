@@ -1,35 +1,31 @@
 # PROJECT_STATE — Saakshi
 
-Last updated: 2026-12-05 (Asia/Colombo) by Claude
-Next update due: after the SPEC-010 review or the first labelled evaluation run
+Last updated: 2026-12-10 22:30 (Asia/Colombo) by Claude
+Next update due: after submission (deadline **today, 10 Dec 23:59**)
 
-> Owned by Claude (architect/reviewer). Updated after every PR review.
-> Loop: Claude writes SPEC in `freebuff-tasks/` -> Freebuff builds on `task/NNN-<slug>` + report + PR -> Claude reviews, logs in `REVIEWS.md`, updates this file, issues the next prompt.
+> Owned by Claude (architect/reviewer). The lead is **Chandima**. Team: Umal, Chamath, Pavindu, Chandima.
+> Talk to Chandima directly. Never write "ask Chandima" or "the lead should" to him. Keep messages short and plain.
 
-## 1. Where we are
+## 1. Where we are (10 Dec, ~22:30)
 
-- **Built and merged (SPEC-001 to 009):**
-  - frame harness and frame-ID grounding
-  - rules engine (10/2026 s5)
-  - FastAPI backend with audit log and D9
-  - phone web app (en/si/ta)
-  - evidence report (en/si/ta, versioned, hashed)
-  - integrity checks with an honest pHash benchmark
-  - evaluation runner
-  - README, architecture doc, CI, repo hygiene
-  - typed and voice officer notes
-- CI is green on main. Tests: 243 pytest and 22 Vitest, all offline with a canned client.
-- **First live Gemini run (3 Dec, 22:07, free-tier key), 1 wall photo:**
-  - the pipeline works end to end
-  - `gemini-3.5-flash-lite`: 1 grounded observation, recheck yes
-  - 3.8-flash and 3.6-flash returned 503; 4-argon returned 404 (replaced by 4-carbon)
-  - **Mislabel:** peeling paint and damp were coded as structural `wall_cracking_or_spalling`
-- SPEC-010 and SPEC-011 merged (SPEC-011 was built by Claude: doctor, --lan, outage handling, landscape diagram). **All PRs #1–#13 merged; no open PRs.**
-- Freebuff has no open task. Software is feature-complete; remaining work is data, video and submission.
-- Lead's local helper `F:\SAKSSHI\saakshi.cmd` (menu: update, live test, eval, serve, key; asks for the key once and saves it with setx).
-- Claude drafted `docs/submission/SUBMISSION_DRAFT.md` and `DEMO_SCRIPT.md` (4 Dec). The deadline is still **10 Dec 23:59** (re-checked 4 Dec); **teams lock 5 Dec 23:59**.
-- **Blocking:** no labelled real clips yet, so there are no real metrics. The lead is collecting photos and videos from contacts (consent message drafted 3 Dec).
-- Go/pivot gate (end of 4 Dec): both video and photos are supported, so the gate now only decides the **default capture mode** for the demo, based on the evaluation numbers.
+- Software is feature-complete. PRs #1–#14 merged. **PR #16 (SPEC-012, prompt v4) is open, NOT to be merged**: v4 did not improve results; app keeps v3.
+- **Eval done (8 Dec)** on 6 clips in `F:\Clips\eval` (5 stock footage, free to use; 1 household `real-walls-03`), labels in `F:\Clips\labels`, one annotator, no undamaged video.
+  - First run `run13351`, original labels: F1 0.556 (P 0.625, R 0.500).
+  - **Re-scored `run17922`, corrected labels: F1 0.632 (P 0.750, R 0.545). Lead chose this for the closing slide**, with the caveat that labels were corrected after the first run (frames did not show the cracking first labelled). Originals kept in `F:\Clips\labels_original_before_0812`.
+  - v4 prompt run `runs\v4`: F1 0.556, not adopted.
+  - **`F:\SAKSSHI\evaluation\RESULTS.md` currently shows the v4 run (0.556), not run17922.** Use `runs\run17922\metrics.json` for the closing numbers.
+  - Models: run17922 used gemini-3.8-flash throughout; run13351 and v4 had some calls on fallback gemini-3.5-flash-lite.
+  - Weak spots: roof covering and door/window damage mostly missed.
+- **Submission text written** (on the lead's PC, not in git): `F:\Clips\submission\evaluation_section.md` (results table, limits, closing-slide score, model note) and `language_note.md` (si/ta machine-translated, **not reviewed by a native speaker**: final, no native check will happen).
+- **Screenshots** in `F:\Clips\screenshots`: 01 dashboard, 03/04 review, 05 result. `02_review_CANNED_do_not_use.jpg` is fake test data: never use.
+- **Demo inspection on the lead's PC:** `HH-2026-DEMO01` (`insp-6fbfa6f9f5`), GN-42 (Moratuwa), load-bearing, Sinhala. Walls clip analysed for real; 2 findings accepted by "Demo Reviewer" (wall cracking/spalling, surface finish). No damp finding and no evidence-check rejection on it. Assessment input saved 10 Dec: foundation+walls 40, roof 30, electrical 0, floor 10, RCC crack width 0.5 mm (demo value, not measured), rest Not measured, NBRO Unknown → overall "Criterion met" (5.III via crack), 5.IV/5.VI Needs measurement, 5.II Needs NBRO certificate, 5.I Not met. Integrity: "capture time too old" warning (stock clip file date 2022) plus missing roof/foundation/floor components, not acknowledged.
+  - `HH-2026-0117` (`insp-1a67f61409`) is **canned fake-mode data: never show it**.
+- **Demo video (in progress tonight):** each of the 4 records one segment on their own laptop from GitHub with their own Gemini key; Chandima shares 2 stock clips by Drive (`struct-collapse-01.mp4` walls, `struct-ruin-05.mp4` roof). Umal joins clips 1→2→3→4, ≤3:00.
+  - Split: Umal 0:00–0:55 intro+capture; Chamath 0:55–1:30 review; Pavindu 1:30–2:10 assessment+result (recreates DEMO01 on his laptop with the same values above); Chandima 2:10–2:55 integrity, Sinhala report, closing slide (F1 0.63 + caveat + repo URL).
+  - Per-person PDF scripts: `F:\Clips\submission\scripts\` (1_Umal … 4_Chandima, plus 0_How_to_open_the_app.pdf which assumes `saakshi.cmd` and is wrong for teammates). Run sheet: `F:\Clips\submission\DEMO_RUNSHEET_4_PEOPLE.md`.
+  - `saakshi.cmd` is local-only, not in git. Teammates start with `scripts\setup.ps1` then `python -m saakshi.serve --port 8000`.
+  - Each person's AI findings will differ; nobody edits model output. Chamath should not claim to show a rejected claim or damp finding unless his run actually has one.
+  - Opening claim "tens of thousands of damaged houses" + committee backlog has **no source in the repo**: source it on screen or cut.
 
 ## 2. Decisions made (do not reopen without new evidence)
 
@@ -49,37 +45,32 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 | D13 | Label files must not contain `note:`, because the eval runner sends it to the model (answer leakage). Removed from live-walls-01 | Honest metrics | 4 Dec |
 | D7 | Raw household footage never enters the public repo | Competition requires a public repo | `.gitignore`, `data/README.md` |
 
-## 3. Open questions (owner -> answer by)
+## 3. Open questions
 
-| # | Question | Owner | By |
-| --- | --- | --- | --- |
-| Q7 | 10/2026 writes the tilt limit as "1/150 (0.0067)", but 1/150 = 0.00667. We use 0.0067 as written and flag it | Research | flag in submission |
-| Q2 | Build part of the project in Google Antigravity for the +5 bonus? (Needs a screenshot of the project in Antigravity) | Lead | **4 Dec** |
-| Q3 | No native-speaker reviewer on the team (4 Dec). Plan: any fluent friend or family member reads the UI and report strings for 15 min; otherwise the submission states the si/ta text is machine-drafted and unreviewed | Team | 8 Dec |
-| Q4 | Can we reach one GN or Divisional Secretariat Technical Officer for a 15-min report review? | Team | 5 Dec |
-| Q5 | Does "65% of the entire structure" (10/2026 s5.I) mean the value-weighted % in s5.V? (Unresolved in the text) | Research | flag in submission |
-| Q6 | Content of NDRSC/02/04/10 (6 Jan and 14 Jan 2026), Sinhala scanned PDF, not yet read | Sinhala reader | 5 Dec |
+| # | Question | Status |
+| --- | --- | --- |
+| Q2 | Antigravity +5 bonus screenshot (PR #12 built in Antigravity) | confirm screenshot is in the submission |
+| Q3 | Native-speaker check of si/ta | **Will not happen** (lead, 9 Dec). Submission states machine-drafted, unreviewed |
+| Q4 | GN/TO review of the report | Did not happen; say so honestly |
+| Q5 | "65% of the entire structure" = s5.V weighted %? | Unresolved; flagged in app and submission |
+| Q6 | NDRSC/02/04/10 Sinhala PDF | Not read; say so |
+| Q7 | Tilt "1/150 (0.0067)" vs 0.00667 | Used as written; flagged |
 
-## 4. Next actions (in order)
+## 4. Next actions (tonight, before 23:59)
 
-- [x] Gemini credits claimed 3 Dec (+5 bonus; proof screenshot kept outside the repo).
-- [x] First live Gemini run (1 photo).
-- [ ] **Lead, now:** in F:\SAKSSHI run `git checkout config/models.yaml` (undo the temporary flash-lite edit), `git checkout main`, `git pull`, then give Freebuff SPEC-010.
-- [ ] **Before 5 Dec 23:59:** confirm all 2–4 team members are registered (teams lock).
-- [ ] **4 Dec, ~10 AM:** claim the day's credit again and create a key **in the event project** (paid tier; don't send real household footage through the free key).
-- [x] Team registered (lead confirmed 4 Dec).
-- [x] 7 real items labelled by Claude (4 Dec): `F:\clips\eval\real-walls-01..07` (6 photos + 1 video `real-walls-03.mp4`, 19 frames) with labels in `F:\clips\labels`. Single annotator. **All non-structural** (paint, plaster, rising damp); 05/06 and 02/03 are the same walls. **Still needed:** structural cracks, roof damage, flood lines, doors/windows, and 3+ undamaged negatives.
-- [ ] Lead: first eval run with `saakshi.cmd` → 3, then say "results ready".
-- [ ] Lead installing **Google Antigravity** (https://antigravity.google/) for the +5 bonus: do one real task in it (suggested: XHR upload progress bar, deferred from SPEC-011), open a PR, keep a screenshot.
-- [ ] **4–6 Dec:** collect 20–30 clips or photos with consent (store in `F:\clips`, never in the repo); include undamaged negatives; two people label them per `data/README.md` and `evaluation/labels/`.
-- [ ] A teammate verifies `config/rules/ndrsc_drs_10_2026.yaml` line by line against the guideline PDF.
-- [ ] After SPEC-010 merges: `python -m saakshi.eval run` on the labelled set → `evaluation/RESULTS.md`; Claude tunes the prompt from the failures.
-- [ ] Native speakers review the si/ta strings; Q4 GN/TO 15-min review if possible.
-- [ ] **Feature freeze moved to 9 Dec** (lead's decision, 4 Dec). Demo video recorded 7–8 Dec; submission template last; **10 Dec** run `scripts/repo_hygiene.py`, make the repo public and submit.
+- [ ] Team records 4 segments; Umal joins; check ≤3:00, no TEST MODE banner, no faces/house numbers/IDs, 1080p.
+- [ ] Closing slide: F1 0.63 (run17922) + label-correction caveat + repo URL.
+- [ ] Paste `evaluation_section.md` and `language_note.md` into the submission; list all AI tools used (Gemini, Claude, Freebuff, Antigravity, Google Translate).
+- [ ] Mention overdue/unfinished honestly: Q3, Q4, Q6, no undamaged video, 6 clips one annotator.
+- [ ] Lead: run `scripts/repo_hygiene.py`, make repo public, submit.
+- [ ] Leave PR #16 open or close it (not merged).
+- [ ] **After the competition:** rotate the Gemini key from 3 Dec (it is in chat history) and any keys teammates made tonight if shared.
+- Later: finalists 21 Dec; showcase 3 Jan 2027, Colombo.
 
 ## Local-only items on the lead's PC (not in git)
-- `F:\SAKSSHI\live.cmd`: one-command live extract + recheck (excluded via `.git/info/exclude`). Needs `setx GEMINI_API_KEY ...` once.
-- The free-tier key was pasted in chat on 3 Dec → **rotate it after the competition.**
+- `F:\SAKSSHI\saakshi.cmd` menu (1 update, 2 live test, 3 eval, 4 phone/LAN, 5 PC app, 6 key, 0 exit) and `live.cmd`.
+- `F:\Clips\` holds clips, labels, runs copies, submission text, scripts and screenshots. Raw footage never enters the repo.
+- The PC terminal is click-only for Claude (no typing). Claude can use the device shell on connected folders and the built-in browser at http://127.0.0.1:8000 when the app is running.
 
 ## 5. Key facts (verified 2 Dec 2026)
 
@@ -90,6 +81,9 @@ Next update due: after the SPEC-010 review or the first labelled evaluation run
 
 ## 6. Session log (one line per session, newest first)
 
+- 2026-12-10 — Claude: demo-day support. Saved DEMO01 assessment input; wrote 4-person run sheet and per-person PDF scripts; guided teammates; updated this handoff.
+- 2026-12-09 — Claude: lead approved corrected-label score (F1 0.63) for the closing slide; wrote evaluation section and language note; demo review on DEMO01; screenshots.
+- 2026-12-08 — Claude+lead: eval runs (run13351, run17922, v4); labels corrected with lead's approval; PR #16 (v4 prompt) opened, not adopted.
 - 2026-12-04 — Claude: labelled 4 more photos (7 total); wrote NEXT_CHAT_PROMPT.md.
 - 2026-12-05 — Claude: merged #12 (upload progress, built in Antigravity) and #13 (docs consistency and opentelemetry pin); rebuilt the judge zip.
 - 2026-12-04 — Claude: merged #11; labelled 3 real items; removed a leaking note from live-walls-01; freeze moved to 9 Dec.
